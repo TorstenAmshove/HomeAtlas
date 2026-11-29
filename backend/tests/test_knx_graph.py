@@ -281,3 +281,151 @@ def test_collapse_keeps_derived_only_if_every_ko_is():
     c = knx_graph.collapse_channels(_g(src))
     assert [e["attrs"].get("derived") for e in _edges(c, "sends", "ch:1.1.9/CH-4", "ga:1/1/7")] == [None]
     assert [e["attrs"].get("derived") for e in _edges(c, "sends", "ch:1.1.9/CH-5", "ga:1/1/7")] == [True]
+
+
+# --- #274: channels without device entry, sharper roles, reading in actions ---------------------------
+
+def _dali_src():
+    src = sources()
+    dev = src["project"]["devices"]["1.1.3"]
+    dev["channels"] = {}  # the device lists no channel, the KOs still carry one (1.0.5, DALI gateway)
+    dev["communication_object_ids"] = ["d1", "d2", "d3"]
+    ko = src["project"]["communication_objects"]
+    ko.pop("ko4")
+    for ko_id, number, mi, text in (("d1", 10, 1, "Schalten G{{GRP_NO}}"), ("d2", 11, 1, "Status G{{GRP_NO}}"),
+                                    ("d3", 20, 2, "Schalten G{{GRP_NO}}")):
+        ko[ko_id] = {"text": text, "number": number, "channel": f"MD-1_M-2_MI-{mi}_CH-1", "device_address": "1.1.3",
+                     "flags": {"write": True}, "group_address_links": []}
+    return src
+
+
+def test_ko_with_channel_but_no_device_channel_gets_own_node():
+    g = _g(_dali_src())
+    nodes = {n["id"]: n for n in g["nodes"]}
+    one, two = nodes["ch:1.1.3/MD-1_M-2_MI-1_CH-1"], nodes["ch:1.1.3/MD-1_M-2_MI-2_CH-1"]
+    assert "G1" in one["label"] and "G2" in two["label"]
+    assert {e["dst"] for e in _edges(g, "contains", src=one["id"])} == {"ko:d1", "ko:d2"}
+    assert _edges(g, "contains", "dev:1.1.3", one["id"])
+    collapsed = knx_graph.collapse_channels(g)
+    assert {n["id"] for n in collapsed["nodes"] if n["type"] == "channel" and n["id"].startswith("ch:1.1.3")} == {
+        one["id"], two["id"]}
+    assert "number" not in one["attrs"]
+
+
+def test_orphan_channel_ids_stable_and_hash_stable():
+    assert json.dumps(_g(_dali_src()), sort_keys=True) == json.dumps(_g(_dali_src()), sort_keys=True)
+
+
+def test_ko_without_channel_stays_on_device():
+    src = sources()
+    src["project"]["communication_objects"]["ko4"]["channel"] = ""
+    g = _g(src)
+    assert _edges(g, "contains", "dev:1.1.3", "ko:ko4")
+    assert not [n for n in g["nodes"] if n["id"].startswith("ch:1.1.3")][1:]
+
+
+def test_orphan_channel_same_key_on_two_devices():
+    src = _dali_src()
+    src["project"]["devices"]["1.1.2"]["channels"] = {}
+    src["project"]["communication_objects"]["ko3"]["channel"] = "MD-1_M-2_MI-1_CH-1"
+    ids = {n["id"] for n in _g(src)["nodes"] if n["type"] == "channel"}
+    assert {"ch:1.1.3/MD-1_M-2_MI-1_CH-1", "ch:1.1.2/MD-1_M-2_MI-1_CH-1"} <= ids
+
+
+def test_collapse_channels_handles_channel_without_number():
+    collapsed = knx_graph.collapse_channels(_g(_dali_src()))
+    node = next(n for n in collapsed["nodes"] if n["id"] == "ch:1.1.3/MD-1_M-2_MI-2_CH-1")
+    assert node["attrs"]["summary"].startswith("DALI · ")
+
+
+def _role_src(entities, kos):
+    """entities: {entity_id: ga}; kos: {ko_id: (flags, [ga...])}; every GA exists in the project."""
+    src = sources()
+    src["project"]["communication_objects"] = {
+        k: {"text": k, "number": i, "channel": "", "device_address": "1.1.1", "flags": flags,
+            "group_address_links": links} for i, (k, (flags, links)) in enumerate(kos.items())}
+    src["project"]["devices"]["1.1.1"]["communication_object_ids"] = list(kos)
+    src["project"]["group_addresses"] = {ga: {"name": ga, "address": ga} for ga in set(entities.values())}
+    src["entitiesByGroup"] = {ga: [{"platform": "knx", "unique_id": f"u-{e}", "ui": False}]
+                              for e, ga in entities.items()}
+    src["entityRegistry"] = [{"entity_id": e, "platform": "knx", "unique_id": f"u-{e}"} for e in entities]
+    src["automations"] = []
+    return src
+
+
+def _roles(graph, entity_id):
+    return {(e["src"], e["attrs"]["role"]) for e in _edges(graph, "binds", dst=f"ent:{entity_id}")}
+
+
+def test_binary_sensor_never_gets_switch_role():
+    src = _role_src({"binary_sensor.pm": "1/0/1"},
+                    {"a": ({"write": True}, ["1/0/1"]), "b": ({"transmit": True, "write": True}, ["1/0/1"])})
+    assert _roles(_g(src), "binary_sensor.pm") == {("ga:1/0/1", "state")}
+
+
+def test_role_switch_needs_receiver_without_transmit():
+    src = _role_src({"light.a": "1/0/2"}, {"act": ({"write": True}, ["1/0/2"])})
+    assert _roles(_g(src), "light.a") == {("ga:1/0/2", "switch")}
+
+
+def test_role_state_needs_sender_without_write():
+    src = _role_src({"light.a": "1/0/3"}, {"st": ({"transmit": True}, ["1/0/3"])})
+    assert _roles(_g(src), "light.a") == {("ga:1/0/3", "state")}
+
+
+def test_toggle_button_does_not_decide_role():
+    src = _role_src({"light.a": "1/0/4"},
+                    {"btn": ({"transmit": True, "write": True}, ["1/0/4"]), "act": ({"write": True}, ["1/0/4"])})
+    assert _roles(_g(src), "light.a") == {("ga:1/0/4", "switch")}
+
+
+def test_role_fallback_both_derived():
+    src = _role_src({"light.a": "1/0/5"}, {"btn": ({"transmit": True, "write": True}, ["1/0/5"])})
+    g = _g(src)
+    assert _roles(g, "light.a") == {("ga:1/0/5", "switch"), ("ga:1/0/5", "state")}
+    assert all(e["attrs"].get("derived") for e in _edges(g, "binds"))
+
+
+def test_cover_and_climate_count_as_writing_domains():
+    src = _role_src({"cover.a": "1/0/6", "climate.b": "1/0/7"},
+                    {"x": ({"write": True}, ["1/0/6"]), "y": ({"write": True}, ["1/0/7"])})
+    g = _g(src)
+    assert _roles(g, "cover.a") == {("ga:1/0/6", "switch")} and _roles(g, "climate.b") == {("ga:1/0/7", "switch")}
+
+
+def test_ui_entity_roles_win():
+    src = _role_src({"binary_sensor.pm": "1/0/1"}, {"a": ({"write": True}, ["1/0/1"])})
+    src["entityConfigs"] = {"binary_sensor.pm": {"state": "1/0/1"}}
+    assert _roles(_g(src), "binary_sensor.pm") == {("ga:1/0/1", "state")}
+    assert not any(e["attrs"].get("derived") for e in _edges(_g(src), "binds"))
+
+
+def test_fixture_pairs_with_both_roles_drop():
+    ents = {"binary_sensor.a": "1/0/1", "binary_sensor.b": "1/0/2", "binary_sensor.c": "1/0/3",
+            "light.d": "1/0/4", "light.e": "1/0/5", "light.f": "1/0/6"}
+    kos = {f"b{i}": ({"transmit": True, "write": True}, [ga]) for i, ga in enumerate(ents.values())}
+    kos["rx"] = ({"write": True}, ["1/0/4"])  # actuator input: light.d -> switch only
+    kos["tx"] = ({"transmit": True}, ["1/0/5"])  # status output: light.e -> state only
+    g = _g(_role_src(ents, kos))
+    both = [e for e in ents if len({r for _, r in _roles(g, e)}) > 1]
+    assert both == ["light.f"]  # before the change all 6 pairs carried both roles
+
+
+def test_wait_for_trigger_and_until_while_are_not_actions():
+    src = sources()
+    src["automations"] = [{"entityId": "automation.w", "name": "w", "enabled": True, "config": {
+        "triggers": [], "actions": [
+            {"wait_for_trigger": [{"trigger": "state", "entity_id": "binary_sensor.pm"}]},
+            {"repeat": {"until": [{"condition": "state", "entity_id": "binary_sensor.until", "state": "off"}],
+                        "sequence": [{"action": "light.turn_on", "target": {"entity_id": "light.decke"}}]}},
+            {"repeat": {"while": [{"condition": "state", "entity_id": "binary_sensor.while", "state": "on"}],
+                        "sequence": []}},
+            {"choose": [{"conditions": [], "sequence": [
+                {"wait_for_trigger": [{"trigger": "state", "entity_id": "binary_sensor.nested"}]}]}]}]}}]
+    g = _g(src)
+    assert _edges(g, "trigger", "auto:automation.w", "ent:binary_sensor.pm")
+    assert _edges(g, "trigger", "auto:automation.w", "ent:binary_sensor.nested")
+    assert _edges(g, "condition", "auto:automation.w", "ent:binary_sensor.until")
+    assert _edges(g, "condition", "auto:automation.w", "ent:binary_sensor.while")
+    assert _edges(g, "action", "auto:automation.w", "ent:light.decke")
+    assert not [e for e in _edges(g, "action", "auto:automation.w") if e["dst"].startswith("ent:binary_sensor")]
