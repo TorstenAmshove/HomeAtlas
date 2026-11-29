@@ -1,6 +1,6 @@
 # KNX-Verknüpfungen
 
-> Status: neu (Issue #273, Teil 1 von 5: Datengrundlage). Abfragen per Chat/MCP, Doku-Kapitel, Auffälligkeiten und
+> Status: abgenommen am 2026-11-29 (Issue #273, Teil 1 von 5: Datengrundlage; Korrekturen #280). Abfragen per Chat/MCP, Doku-Kapitel, Auffälligkeiten und
 > Grafik folgen (#274 bis #277).
 
 ## Zweck
@@ -29,6 +29,10 @@ Automationen. Es DÜRFEN nur die in ADR-0028 genannten lesenden WebSocket-Befehl
 
 Quelle: `backend/app/knx_graph.py::build_graph`, Test: `backend/tests/test_knx_end_to_end.py::test_ga_connects_buttons_actuator_entity_and_automations`
 
+Abgenommen am 2026-11-29 gegen die Live-Instanz (ETS 6.4, xknxproject 3.10.0, 36 Geräte, 976 KOs, 835 GAs) mit
+`backend/scripts/knx_probe_dump.py`: rund 170 Automationen ohne Obergrenze gelesen, 4 Blueprint-Automationen per
+`blueprint/substitute` aufgelöst (kein Rückfall), 2946 Knoten und 4520 Kanten; zwei Scans hintereinander ohne neue Version (Stand vor #280), #273/#280.
+
 ### Requirement: KO-Flags bestimmen die Kanten
 Das System MUSS ein KO mit Flag `transmit` nur auf der ersten verknüpften GA senden lassen (Reihenfolge der
 `group_address_links` unverändert) und mit Flag `write` auf allen verknüpften GAs empfangen lassen; `read`/`update` stehen
@@ -53,8 +57,8 @@ Quelle: `backend/app/knx_graph.py`, Test: `backend/tests/test_knx_graph.py::test
 Live-Daten (2026-11-29, ETS 6.4, xknxproject 3.10.0): Die Reihenfolge kommt unverändert aus dem `Links`-Attribut des
 ETS-Projekts (xknxproject sortiert nicht). Die einzigen KOs mit Ü-Flag und mehr als einer GA (1.0.14 O-46, O-75, O-249) sind
 Eingänge, die nie senden; „erste GA = Sende-GA“ ist in diesem Projekt daher nicht prüfbar. Vor #280 hingen 346 von 976 KOs an
-einem fremden Gerät (108 statt 181 Kanal-/Logikknoten).
-> OFFEN: Nach #280 mit `backend/scripts/knx_probe_dump.py` prüfen: 181 Kanal-/Logikknoten, Logik bei 1.0.18, 1.0.19 und 1.9.13. → #280
+einem fremden Gerät (108 statt 181 Kanal-/Logikknoten). Nach #280 abgenommen: 181 Kanal-/Logikknoten, Logikbausteine
+`1.0.18/CH-3`, `1.0.19/CH-3`, `1.9.13/CH-3`; `sends` 448 sicher, 115 „kann senden“.
 
 ### Requirement: Logikbausteine und Platzhalter
 Das System MUSS Kanäle namens „Logik“ als Knoten `logic` (Eingänge: KOs mit `write`, Ausgänge: KOs mit `transmit`) abbilden und
@@ -73,6 +77,9 @@ Test: `backend/tests/test_knx_graph.py::test_logic_channel_becomes_box`, `::test
 
 Live-Daten (2026-11-29, Abgleich mit der ETS): `{{GRP_NO}}` beim DALI-Gateway `MD-1_M-2_MI-1…12` → G1…G12 ✓; MDT AKS-2416.03
 „Kanal B“ steht im Kanalnamen ✓; MDT BE-32000.02 zählt A1…P1, A2…P2 (herstellerspezifisch, nicht ableitbar → `?`).
+Nach #280: beide AKS-2416.03 (1.0.23, 1.0.24) ergeben „Kanal B“ … „Kanal X“ aus den Kanalnamen; die Binäreingänge (1.0.18,
+1.0.19, 1.0.20, 1.9.13; Kanäle „Eingänge A1-P1“, „Eingänge A-H“, „Logik“) ergeben wie vorgesehen `?` mit KO-Nummer. Die
+DALI-Gruppen von 1.0.5 haben in xknxproject keinen Kanaleintrag; ihre KOs hängen deshalb direkt am Gerät.
 
 ### Requirement: ETS-Räume mit stabiler Kennung
 Das System MUSS Räume (Gebäude, Geschoss, Raum, Verteiler) unter ihrer ETS-Kennung als `room:<identifier>` anlegen, den Namen
