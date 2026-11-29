@@ -459,7 +459,7 @@ Zustand), `get_ha_logbook` (inkl. `context_entity_id`/`context_domain`/`context_
 Ursache), `get_ha_error_log` (letzte 200 Zeilen, höchstens 20 000 Zeichen) sowie `list_ha_traces`
 (letzte 10 Läufe einer `automation.*`/`script.*`) und `get_ha_trace` (Trigger, Bedingungen, Ablauf,
 Fehler eines Laufs, höchstens 16 000 Zeichen). Es DÜRFEN nur GET-Aufrufe und die WebSocket-Befehle
-`trace/list`/`trace/get` sowie als Rückfall bei HTTP 404 auf `/api/error_log` `system_log/list` gesendet werden ([ADR-0018](../../../adr/0018-wan-status-und-lesepfade.md)). Zeiträume MÜSSEN auf 1–7 Tage (Standard 7) und Eintragszahlen auf
+`trace/list`/`trace/get` (die übrigen WebSocket-Befehle der Allowlist nach ADR-0028 gehören dem Scan; der KNX-Verknüpfungsgraph ist **nicht** Teil der Werkzeuge) sowie als Rückfall bei HTTP 404 auf `/api/error_log` `system_log/list` gesendet werden ([ADR-0018](../../../adr/0018-wan-status-und-lesepfade.md)). Zeiträume MÜSSEN auf 1–7 Tage (Standard 7) und Eintragszahlen auf
 200 (Verlauf) bzw. 100 (Logbuch) begrenzt werden; Kürzung MUSS im Ergebnis als `truncated` und
 `note` stehen. Texte aus Fehlerlog, Logbuch, Zuständen und Fehlermeldungen MÜSSEN vor dem Kürzen
 geschwärzt werden (Bearer-Tokens, JWTs, `token`/`password`/`secret`/`api_key`-Werte,

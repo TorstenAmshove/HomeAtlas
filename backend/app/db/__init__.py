@@ -117,6 +117,11 @@ from .network_resources import (  # noqa: E402
     sync_network_resources,
     update_network_resource_manual,
 )
+from .knx import (  # noqa: E402
+    get_graph,
+    list_graph_versions,
+    save_graph_if_changed,
+)
 from .exposure import (  # noqa: E402
     delete_exposure_facts,
     list_exposure_facts,
@@ -314,6 +319,9 @@ __all__ = [
     "list_monitor_events",
     "list_monitored_systems",
     "delete_exposure_facts",
+    "get_graph",
+    "list_graph_versions",
+    "save_graph_if_changed",
     "delete_firewall_facts",
     "list_firewall_facts",
     "mark_firewall_facts_stale",

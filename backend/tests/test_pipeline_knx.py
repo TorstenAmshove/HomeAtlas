@@ -1,0 +1,84 @@
+import asyncio
+
+from app import db, pipeline, probe_auth
+from tests.knx_helpers import sources
+
+
+def _go(monkeypatch, result):
+    calls = []
+
+    async def fake(url, account):
+        calls.append(url)
+        if isinstance(result, Exception):
+            raise result
+        return result
+    monkeypatch.setattr(probe_auth, "ha_read_knx_sources", fake)
+    logs: list[str] = []
+    warnings = asyncio.run(pipeline._read_knx_graph(logs.append))
+    return warnings, logs, calls
+
+
+def _ha(temp_db, allow=1):
+    account = db.create_account({"category": "homeassistant", "label": "HA", "url": "http://ha:8123",
+                                 "username": "", "secret": "tok"})
+    if allow:
+        db.update_account(account["id"], {"allowProbe": 1})
+    return account
+
+
+def _events():
+    with db._conn() as conn:
+        return conn.execute("SELECT * FROM deviceErrorEvents").fetchall()
+
+
+QUIET = {"ok": True, "available": False, "error": "", "warnings": [], "sources": {}}
+
+
+def test_no_ha_account_silent(temp_db, monkeypatch):
+    warnings, logs, calls = _go(monkeypatch, QUIET)
+    assert warnings == [] and calls == [] and db.get_graph() is None
+
+
+def test_no_knx_integration_silent_no_error_event(temp_db, monkeypatch):
+    _ha(temp_db)
+    warnings, logs, calls = _go(monkeypatch, QUIET)
+    assert calls == ["http://ha:8123"] and warnings == [] and db.get_graph() is None
+    assert not _events()
+
+
+def test_no_project_silent(temp_db, monkeypatch):
+    _ha(temp_db)
+    warnings, _, _ = _go(monkeypatch, QUIET)
+    assert warnings == []
+
+
+def test_unreleased_account_not_used(temp_db, monkeypatch):
+    _ha(temp_db, allow=0)
+    _, _, calls = _go(monkeypatch, QUIET)
+    assert calls == []
+
+
+def test_ha_unreachable_warning_keeps_last_version(temp_db, monkeypatch):
+    _ha(temp_db)
+    ok = {"ok": True, "available": True, "error": "", "warnings": [], "sources": sources()}
+    _go(monkeypatch, ok)
+    version = db.get_graph()["id"]
+    warnings, _, _ = _go(monkeypatch, {"ok": False, "available": False, "error": "nicht erreichbar",
+                                       "warnings": [], "sources": {}})
+    assert warnings and "nicht erreichbar" in warnings[0]
+    assert db.get_graph()["id"] == version and not _events()
+
+
+def test_exception_does_not_fail_scan(temp_db, monkeypatch):
+    _ha(temp_db)
+    warnings, _, _ = _go(monkeypatch, RuntimeError("boom"))
+    assert warnings and "boom" in warnings[0]
+
+
+def test_second_scan_unchanged_no_new_version(temp_db, monkeypatch):
+    _ha(temp_db)
+    ok = {"ok": True, "available": True, "error": "", "warnings": [], "sources": sources()}
+    _, logs, _ = _go(monkeypatch, ok)
+    assert "neue Version" in logs[-1]
+    _, logs, _ = _go(monkeypatch, ok)
+    assert "unverändert" in logs[-1] and len(db.list_graph_versions()) == 1

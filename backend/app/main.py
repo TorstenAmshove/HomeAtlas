@@ -81,5 +81,5 @@ async def _secret_unreadable_handler(_request, exc: crypto.SecretUnreadable):
 # One router per capability group (see docs/specs/README.md). Order matters only where two
 # routes could match the same path; it is the order the routes had in this file before the split.
 for _routes in (routes.auth, routes.settings, routes.systems, routes.accounts, routes.docs,
-                routes.scans, routes.diagnostics, routes.chat, routes.overview):
+                routes.scans, routes.diagnostics, routes.chat, routes.overview, routes.knx):
     app.include_router(_routes.router)

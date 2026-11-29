@@ -47,6 +47,7 @@ Abschnitt 11.
 | [netzwerkressourcen-vlans](capabilities/netzwerkressourcen-vlans/spec.md) | Netze/VLANs, WLANs, WANs aus Controllern | alle lesen / ADMIN ändern | Netze & WLAN (`/netze`) | `/api/network-resources*` |
 | [topologie](capabilities/topologie/spec.md) | automatischer Netzplan für Laien, Layer-3-Ansicht | alle | Netzplan (`/plan`) | `/api/topology*.svg` |
 | [dokumentation](capabilities/dokumentation/spec.md) | 13 Kapitel aus dem Inventar, manuelle Notizen, Override, Versionen | alle lesen / ADMIN ändern | Dokumentation (`/dokumentation`) | `/api/docs*` |
+| [knx-verknuepfungen](capabilities/knx-verknuepfungen/spec.md) | Verknüpfungsgraph KNX ↔ Gruppenadresse ↔ Home Assistant, beim Scan versioniert | alle lesen | – (JSON-Schnittstelle) | `/api/knx/graph*` |
 | [erreichbarkeit](capabilities/erreichbarkeit/spec.md) | Ketten „Internet → Weg → Inventar“, Pfadstatus aktiv/verwaist/unklar | alle lesen | Kapitel in der Dokumentation | – |
 | [monitoring](capabilities/monitoring/spec.md) | wichtige Geräte laufend prüfen, Ausfallverlauf | alle | Übersicht, Gerätedetail | `/api/monitor*` |
 | [diagnose](capabilities/diagnose/spec.md) | Live-Messungen: Ping, Port, DNS, HTTP, Traceroute, Speedtest | siehe Spec | Gerätedetail, Assistent | `/api/diagnostics*` |
@@ -71,6 +72,7 @@ Funktionsnamen sind gleich geblieben, also im Zweifel nach dem Namen suchen:
 | `scans.py` | discovery-und-scan |
 | `diagnostics.py` | diagnose |
 | `chat.py` | assistent-chat-und-mcp |
+| `knx.py` | knx-verknuepfungen |
 | `overview.py` | dashboard, setup-wizard, monitoring, topologie, Zugriffsprotokoll |
 
 Gemeinsame Abhängigkeiten (`current_user`, `require_admin`, WebSocket-Prüfung) liegen in

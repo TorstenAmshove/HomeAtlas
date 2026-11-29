@@ -134,3 +134,64 @@ def test_trace_redacted_and_truncated(monkeypatch):
     text = json.dumps(got)
     assert got["ok"] and "hunter2" not in text and "pw@" not in text and "abc" not in text.replace('"abc"', "")
     assert got["truncated"] and len(text) < 20000
+
+
+_DOCUMENTED = {
+    "trace/list", "trace/get", "system_log/list", "knx/get_knx_project", "knx/get_base_data",
+    "knx/get_entities_by_group", "knx/get_entity_config", "knx/query_telegrams",
+    "config/entity_registry/list", "lovelace/dashboards/list", "lovelace/config",
+    "blueprint/substitute",
+}
+
+
+def test_allowlist_is_exactly_the_documented_set():
+    assert set(probe_auth._HA_WS_ALLOWED_TYPES) == _DOCUMENTED
+
+
+@pytest.mark.parametrize("bad", ["knx/create_entity", "knx/project_file_remove", "knx/get_knx_project_x",
+                                 "KNX/get_knx_project", "blueprint/save", "blueprint/delete",
+                                 "blueprint/import", 5, None])
+def test_write_types_rejected(monkeypatch, bad):
+    monkeypatch.setattr(probe_auth, "_decode_secret", lambda account: (TOKEN, ""))
+    with pytest.raises(ValueError):
+        _run(probe_auth._ha_ws_calls("http://127.0.0.1:1", {}, [("knx/get_base_data", {}), (bad, {})]))
+
+
+def test_calls_validates_all_before_connecting(monkeypatch):
+    seen: list = []
+
+    async def go(url):
+        with pytest.raises(ValueError):
+            await probe_auth._ha_ws_calls(url, {}, [("knx/get_base_data", {}), ("call_service", {})])
+    _with_server(monkeypatch, _handler({}, seen), go)
+    assert seen == []  # not even the auth message was sent
+
+
+def test_calls_error_code_passthrough(monkeypatch):
+    async def handle(ws):
+        await ws.send(json.dumps({"type": "auth_required"}))
+        await ws.recv()
+        await ws.send(json.dumps({"type": "auth_ok"}))
+        msg = json.loads(await ws.recv())
+        await ws.send(json.dumps({"id": msg["id"], "type": "result", "success": False,
+                                  "error": {"code": "unknown_command", "message": "Unknown command."}}))
+    out = _with_server(monkeypatch, handle,
+                       lambda url: probe_auth._ha_ws_calls(url, {}, [("knx/get_base_data", {})]))
+    assert out["ok"] is True
+    assert out["results"][0]["ok"] is False and out["results"][0]["code"] == "unknown_command"
+
+
+def test_calls_partial_failure_and_events_ignored(monkeypatch):
+    async def handle(ws):
+        await ws.send(json.dumps({"type": "auth_required"}))
+        await ws.recv()
+        await ws.send(json.dumps({"type": "auth_ok"}))
+        first = json.loads(await ws.recv())
+        second = json.loads(await ws.recv())
+        await ws.send(json.dumps({"id": 1, "type": "event", "event": {"x": 1}}))
+        await ws.send(json.dumps({"id": second["id"], "type": "result", "success": True, "result": {"b": 2}}))
+        await ws.send(json.dumps({"id": first["id"], "type": "result", "success": False,
+                                  "error": {"code": "home_assistant_error", "message": "boom"}}))
+    out = _with_server(monkeypatch, handle, lambda url: probe_auth._ha_ws_calls(
+        url, {}, [("knx/get_knx_project", {}), ("knx/get_base_data", {})]))
+    assert out["results"][0]["ok"] is False and out["results"][1] == {"ok": True, "data": {"b": 2}}
