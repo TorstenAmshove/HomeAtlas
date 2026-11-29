@@ -2,6 +2,7 @@
 sent, results are redacted and bounded, nothing raises."""
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import websockets
@@ -195,3 +196,83 @@ def test_calls_partial_failure_and_events_ignored(monkeypatch):
     out = _with_server(monkeypatch, handle, lambda url: probe_auth._ha_ws_calls(
         url, {}, [("knx/get_knx_project", {}), ("knx/get_base_data", {})]))
     assert out["results"][0]["ok"] is False and out["results"][1] == {"ok": True, "data": {"b": 2}}
+
+
+# --- #274: KNX telegrams for the assistant (ADR-0029) -------------------------------------------------
+
+def _telegram_handler(per_ga: dict, seen: list, errors: dict | None = None):
+    async def handle(ws):
+        await ws.send(json.dumps({"type": "auth_required"}))
+        await ws.recv()
+        await ws.send(json.dumps({"type": "auth_ok"}))
+        async for raw in ws:
+            msg = json.loads(raw)
+            seen.append(msg)
+            ga = (msg.get("destinations") or [""])[0]
+            if errors and ga in errors:
+                await ws.send(json.dumps({"id": msg["id"], "type": "result", "success": False,
+                                          "error": {"code": errors[ga], "message": "boom"}}))
+                continue
+            await ws.send(json.dumps({"id": msg["id"], "type": "result", "success": True,
+                                      "result": per_ga.get(ga, {"telegrams": [], "total_count": 0})}))
+    return handle
+
+
+def _tg(ga, source="1.1.1", value=True, direction="Incoming"):
+    return {"timestamp": "2026-11-29T03:00:00+01:00", "source": source, "source_name": "MDT BE1", "destination": ga,
+            "destination_name": "Licht", "direction": direction, "telegramtype": "GroupValueWrite",
+            "payload": 1, "value": value}
+
+
+def test_knx_telegrams_one_query_per_ga_with_limit_and_start_time(monkeypatch):
+    seen: list = []
+    handler = _telegram_handler({"1/1/1": {"telegrams": [_tg("1/1/1")], "total_count": 1}}, seen)
+    result = _with_server(monkeypatch, handler,
+                          lambda url: probe_auth.ha_knx_telegrams(url, {}, ["1/1/1", "1/1/2", "1/1/1", "bad"]))
+    queries = [m for m in seen if m.get("type") == "knx/query_telegrams"]
+    assert [q["destinations"] for q in queries] == [["1/1/1"], ["1/1/2"]]
+    assert all(q["limit"] == 5 and q["start_time"] for q in queries)
+    assert {m["type"] for m in seen if "type" in m and m["type"] != "auth"} == {"knx/query_telegrams"}
+    start = datetime.fromisoformat(queries[0]["start_time"])
+    assert abs((datetime.now(timezone.utc) - start) - timedelta(days=10)) < timedelta(minutes=5)
+    assert result["ok"] and [t["ga"] for t in result["telegrams"]] == ["1/1/1"]
+
+
+def test_knx_telegrams_error_codes_mapped(monkeypatch):
+    seen: list = []
+    handler = _telegram_handler({"1/1/2": {"telegrams": [_tg("1/1/2")]}}, seen,
+                                {"1/1/1": "telegram_store_initializing", "1/1/3": "unknown_command"})
+    result = _with_server(monkeypatch, handler,
+                          lambda url: probe_auth.ha_knx_telegrams(url, {}, ["1/1/1", "1/1/2", "1/1/3"]))
+    assert [t["ga"] for t in result["telegrams"]] == ["1/1/2"]  # a failing GA keeps the others
+    assert any("später erneut" in e for e in result["errors"]) and any("Version" in e for e in result["errors"])
+
+
+def test_knx_telegrams_bounded_and_redacted(monkeypatch):
+    seen: list = []
+    many = {"telegrams": [_tg("1/1/1", value={"rgb": [1, 2, 3], "x": "y" * 200}) for _ in range(9)]}
+    per_ga = {f"1/1/{i}": many for i in range(1, 9)}
+    handler = _telegram_handler(per_ga, seen)
+    result = _with_server(monkeypatch, handler, lambda url: probe_auth.ha_knx_telegrams(
+        url, {}, [f"1/1/{i}" for i in range(1, 9)]))
+    assert len([m for m in seen if m.get("type") == "knx/query_telegrams"]) == 6  # at most 6 GAs
+    assert len(result["telegrams"]) == 30 and result["truncated"] is True
+    assert all(len(t["wert"]) <= 80 for t in result["telegrams"])
+    assert result["telegrams"][0]["wert"].startswith('{"rgb"')  # dict via json.dumps
+    token = _with_server(monkeypatch, _telegram_handler({"1/1/1": {"telegrams": [
+        _tg("1/1/1", value="password=hunter2")]}}, []), lambda url: probe_auth.ha_knx_telegrams(url, {}, ["1/1/1"]))
+    assert "hunter2" not in json.dumps(token)
+
+
+def test_knx_telegrams_outgoing_and_unknown_shape(monkeypatch):
+    seen: list = []
+    handler = _telegram_handler({"1/1/1": {"telegrams": [_tg("1/1/1", direction="Outgoing"), "junk", 5]},
+                                 "1/1/2": {"weird": True}}, seen)
+    result = _with_server(monkeypatch, handler, lambda url: probe_auth.ha_knx_telegrams(url, {}, ["1/1/1", "1/1/2"]))
+    assert result["ok"] and len(result["telegrams"]) == 1
+    assert "Home Assistant selbst" in result["telegrams"][0]["richtung"]
+
+
+def test_knx_telegrams_no_addresses_sends_nothing(monkeypatch):
+    result = _run(probe_auth.ha_knx_telegrams("http://x", {}, []))
+    assert result == {"ok": True, "error": "", "telegrams": [], "truncated": False, "errors": []}

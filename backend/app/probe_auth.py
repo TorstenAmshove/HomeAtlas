@@ -807,8 +807,8 @@ async def ha_error_log(url: str, account: dict) -> dict:
 
 _HA_WS_ALLOWED_TYPES = frozenset({
     "trace/list", "trace/get", "system_log/list",
-    # ADR-0028: KNX links graph. All read-only; `knx/query_telegrams` is allowed here but not
-    # called before #274 (telegrams are never stored).
+    # ADR-0028: KNX links graph. All read-only; `knx/query_telegrams` is called only by
+    # `ha_knx_telegrams` for the assistant (ADR-0029), live, and its result is never stored.
     "knx/get_knx_project", "knx/get_base_data", "knx/get_entities_by_group", "knx/get_entity_config",
     "knx/query_telegrams", "config/entity_registry/list", "lovelace/dashboards/list", "lovelace/config",
     "blueprint/substitute",
@@ -1504,3 +1504,70 @@ def extract_arp_entries(outcome: dict) -> dict[str, str]:
             if key in _ARP_FACT_KEYS:
                 pairs.update(parse_arp_pairs(fact["value"]))
     return pairs
+
+
+# --- KNX telegrams for the assistant (ADR-0029) --------------------------------------------------------
+# Live and never stored: the telegrams exist only in the return value. Form of `knx/query_telegrams`
+# (request `destinations`/`limit`/`start_time`, answer {telegrams, total_count, limit_reached}) taken from
+# the Home Assistant 2026.11.3 source (`knx/websocket.py`); parsed tolerantly, not yet confirmed live.
+
+_KNX_TELEGRAM_GAS = 6
+_KNX_TELEGRAMS_PER_GA = 5
+_KNX_TELEGRAMS_TOTAL = 30
+_KNX_TELEGRAM_DAYS = 10  # HA keeps 10 days, but without `start_time` it only returns the last 24 h
+_KNX_TELEGRAM_VALUE_CHARS = 80
+_KNX_GA = re.compile(r"^\d{1,2}/\d{1,2}/\d{1,3}$|^\d{1,2}/\d{1,4}$")
+_KNX_TELEGRAM_ERRORS = {
+    "telegram_store_initializing": "Der Telegramm-Speicher von Home Assistant startet noch, bitte später erneut versuchen.",
+    "unknown_command": "Die Telegramm-Abfrage gibt es nicht: KNX-Integration fehlt oder die Home-Assistant-Version ist zu alt.",
+}
+
+
+def _short(value: object) -> str:
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    return ha_redact(text)[:_KNX_TELEGRAM_VALUE_CHARS]
+
+
+def _knx_telegram_rows(data: object) -> list[dict]:
+    """Answer of `knx/query_telegrams` -> list of telegram dicts (a bare list is tolerated)."""
+    rows = data.get("telegrams") if isinstance(data, dict) else data
+    return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+
+async def ha_knx_telegrams(url: str, account: dict, addresses: list[str],
+                           per_ga: int = _KNX_TELEGRAMS_PER_GA) -> dict:
+    """Latest telegrams per GA: one `knx/query_telegrams` per GA (server-side `destinations` filter,
+    `limit`, `start_time` = now - 10 days) over ONE connection. At most 6 GAs and 30 telegrams;
+    values are cut to 80 characters (dicts via json.dumps) and redacted. A failing GA does not affect
+    the others. -> {ok, error, telegrams, truncated, errors}; telegrams newest first per GA."""
+    gas = [a for a in dict.fromkeys(str(x).strip() for x in addresses or []) if _KNX_GA.match(a)]
+    truncated = len(gas) > _KNX_TELEGRAM_GAS
+    gas = gas[:_KNX_TELEGRAM_GAS]
+    if not gas:
+        return {"ok": True, "error": "", "telegrams": [], "truncated": False, "errors": []}
+    limit = max(1, min(int(per_ga), _KNX_TELEGRAMS_PER_GA))
+    start = (datetime.now(timezone.utc) - timedelta(days=_KNX_TELEGRAM_DAYS)).isoformat()
+    commands = [("knx/query_telegrams", {"destinations": [ga], "limit": limit, "start_time": start,
+                                         "order_descending": True}) for ga in gas]
+    outcome = await _ha_ws_calls(url, account, commands)
+    if not outcome["ok"]:
+        return {"ok": False, "error": outcome["error"], "telegrams": [], "truncated": False, "errors": []}
+    telegrams: list[dict] = []
+    errors: list[str] = []
+    for ga, result in zip(gas, outcome["results"]):
+        if not result["ok"]:
+            message = _KNX_TELEGRAM_ERRORS.get(result.get("code") or "", result["error"])
+            if message not in errors:
+                errors.append(message)
+            continue
+        for row in _knx_telegram_rows(result["data"])[:limit]:
+            outgoing = str(row.get("direction") or "").lower() == "outgoing"
+            telegrams.append({
+                "zeit": _short(row.get("timestamp")), "ga": ga, "gaName": _short(row.get("destination_name")),
+                "absender": _short(row.get("source")), "absenderName": _short(row.get("source_name")),
+                "richtung": "Home Assistant selbst (Automation/Dashboard als Ursache, kein Taster)" if outgoing
+                else "vom KNX-Bus", "typ": _short(row.get("telegramtype")),
+                "wert": _short(row.get("value") if row.get("value") is not None else row.get("payload"))})
+    if len(telegrams) > _KNX_TELEGRAMS_TOTAL:
+        telegrams, truncated = telegrams[:_KNX_TELEGRAMS_TOTAL], True
+    return {"ok": True, "error": "", "telegrams": telegrams, "truncated": truncated, "errors": errors}
