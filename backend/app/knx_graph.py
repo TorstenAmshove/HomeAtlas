@@ -12,14 +12,19 @@ Rules that matter and are easy to break:
   `collapse_channels`. Both levels must stay derivable from the stored graph.
 - **KO flags -> edges.** `transmit` -> the KO *sends*, and only on the FIRST linked GA (the KNX
   send address; the order of `group_address_links` is taken over unchanged, never sorted).
+  `transmit` only means "may send": with `write` as well the `sends` edge is `derived`.
   `write` -> the KO *receives* on ALL linked GAs. `read`/`update` are only kept as flags.
+- **Channels are per device**: channel ids (`CH-4`, `MD-1_M-1_MI-1_CH-4`) repeat across devices.
+- **Rooms are keyed by the ETS identifier**, never by the name xknxproject keys them by.
 - **GA <-> entity role is not in the data.** Derived (GA has a KNX receiver -> HA can switch; GA has
   a KNX sender -> HA reads) and marked `derived`; UI entities (`knx/get_entity_config`) give the real role.
 - **Automations/scripts: only structured fields** (`entity_id`, `target.entity_id`, `device_id`
   via the registry). Templates, `data` blocks and template sensors with an indirect relation are
   not evaluated -- guessing there would produce confident-looking wrong edges.
-- **Placeholders** such as `{{ChNo}}`/`{{GRP_NO}}` in manufacturer texts are resolved from the
-  channel / module-instance number when known; otherwise the raw text stays. Not an error.
+- **Placeholders**: `{{GRP_NO}}` from the module-instance number `MI-<n>` (checked against the ETS
+  on a DALI gateway); `{{ChNo}}` only when the KO text, used as a template, matches the channel
+  name xknxproject resolved -- never from the `CH-<n>` of the channel id (see `_resolve_ex`).
+  Otherwise `?` plus "(KO <n>)", the raw text kept in `rawText`. Not an error.
 - **Positive list of stored fields** (ids, names redacted via `ha_redact`, type, DPT, KO flags,
   role/derived, automation mode/enabled). Raw configs, `last_triggered`, states, webhook ids,
   tokens and action `data` never enter the graph.
@@ -37,7 +42,6 @@ NODE_TYPES = ("device", "channel", "ko", "ga", "logic", "ha_entity", "automation
               "group", "dashboard", "ets_function", "room")
 _ENTITY_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 _PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z_]+)\s*\}\}")
-_CH_NO = re.compile(r"CH-(\d+)")
 _MI_NO = re.compile(r"MI-(\d+)")
 _FLAGS = ("read", "write", "communication", "transmit", "update", "read_on_init")
 _LABEL_MAX = 200
@@ -58,21 +62,63 @@ def _items(value: object) -> list[tuple[str, dict]]:
     return []
 
 
-def _resolve(text: object, channel_key: str, channel: dict | None) -> str:
-    """Resolves `{{ChNo}}` / `{{GRP_NO}}`; an unknown number or placeholder keeps the raw token."""
+def _chno_from_channel_name(raw: str, channel: dict | None, module: str | None) -> str | None:
+    """`{{ChNo}}` taken from the channel name xknxproject already resolved with the module arguments.
+
+    The KO text is used as a template over the WHOLE channel name (`Kanal {{ChNo}}: 003 Licht`
+    against `Kanal B: 003 Licht` -> `B`). Only an exact match counts: a prefix match would read
+    `A1` out of a channel named `Kanal A1-P1`, a confident-looking wrong value.
+    """
+    name, raw = str((channel or {}).get("name") or "").strip(), raw.strip()
+    if not name:
+        return None
+    pattern, pos, seen = "", 0, False
+    for match in _PLACEHOLDER.finditer(raw):
+        pattern += re.escape(raw[pos:match.start()])
+        key = match.group(1).lower()
+        if key == "chno":
+            pattern += "(?P=chno)" if seen else "(?P<chno>.+?)"
+            seen = True
+        else:
+            pattern += re.escape(module) if key == "grp_no" and module else ".+?"
+        pos = match.end()
+    if not seen:
+        return None
+    found = re.fullmatch(pattern + re.escape(raw[pos:]), name)
+    value = found.group("chno").strip() if found else ""
+    return value if value and "{{" not in value else None
+
+
+def _resolve_ex(text: object, channel_key: str, channel: dict | None) -> tuple[str, bool]:
+    """Resolves `{{ChNo}}` / `{{GRP_NO}}` -> (text, a `{{ChNo}}` stayed unknown).
+
+    An unknown `{{ChNo}}` becomes `?` (recognisably incomplete beats confidently wrong); other
+    unknown placeholders keep their raw token. `{{ChNo}}` never comes from the digits in the
+    channel id: `CH-4` is the id of the channel *definition* in the application program, shared by
+    every module instance (MDT AKS: all 23 module channels are `..._CH-4`), not the channel number
+    shown in the ETS -- that one is a module argument xknxproject does not deliver.
+    """
     raw = str(text or "")
+    module = (_MI_NO.search(channel_key or "") or [None, None])[1]
     number = None
     if channel and str(channel.get("number") or "").isdigit():
         number = str(channel["number"])
-    elif m := _CH_NO.search(channel_key or ""):
-        number = m.group(1)
-    module = (_MI_NO.search(channel_key or "") or [None, None])[1]
+    elif "{{" in raw:
+        number = _chno_from_channel_name(raw, channel, module)
+    unknown = False
 
     def sub(match: re.Match) -> str:
+        nonlocal unknown
         name = match.group(1).lower()
-        value = number if name == "chno" else module if name == "grp_no" else None
-        return value if value is not None else match.group(0)
-    return _PLACEHOLDER.sub(sub, raw)
+        if name == "chno":
+            unknown = unknown or number is None
+            return number if number is not None else "?"
+        return module if name == "grp_no" and module else match.group(0)
+    return _PLACEHOLDER.sub(sub, raw), unknown
+
+
+def _resolve(text: object, channel_key: str, channel: dict | None) -> str:
+    return _resolve_ex(text, channel_key, channel)[0]
 
 
 class _Graph:
@@ -120,16 +166,18 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
     senders: dict[str, set[str]] = {}
     devices = _items(project.get("devices"))
     device_of_ko: dict[str, str] = {}
-    channels: dict[str, tuple[str, dict]] = {}  # channel key -> (device address, channel)
+    # Channel ids are only unique WITHIN a device: every MDT AKS has `MD-1_M-1_MI-1_CH-4`, every
+    # binary input `CH-4`. Keyed by the channel id alone, the last device would take every KO.
+    channels: dict[tuple[str, str], dict] = {}  # (device address, channel key) -> channel
     for address, device in devices:
         g.node(f"dev:{address}", "device", device.get("name") or address, address=address,
                manufacturer=_label(device.get("manufacturer_name")), product=_label(device.get("product_name")))
         for ch_key, channel in _items(device.get("channels")):
-            channels[ch_key] = (address, channel)
+            channels[(address, ch_key)] = channel
         for ko_id in device.get("communication_object_ids") or []:
             device_of_ko[str(ko_id)] = address
 
-    for ch_key, (address, channel) in channels.items():
+    for (address, ch_key), channel in channels.items():
         name = _resolve(channel.get("name"), ch_key, channel)
         is_logic = "logik" in name.lower()
         g.node(f"{'logic' if is_logic else 'ch'}:{address}/{ch_key}", "logic" if is_logic else "channel",
@@ -139,21 +187,25 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
     for ko_id, ko in _items(project.get("communication_objects")):
         device_address = str(ko.get("device_address") or device_of_ko.get(ko_id) or "")
         ch_key = str(ko.get("channel") or "")
-        channel = channels.get(ch_key, (None, None))[1]
+        channel = channels.get((device_address, ch_key))
         flags = ko.get("flags") if isinstance(ko.get("flags"), dict) else {}
         flag_names = sorted(f for f in _FLAGS if flags.get(f))
-        text = _resolve(ko.get("text"), ch_key, channel)
-        function_text = _resolve(ko.get("function_text"), ch_key, channel)
+        text, text_unknown = _resolve_ex(ko.get("text"), ch_key, channel)
+        function_text, function_unknown = _resolve_ex(ko.get("function_text"), ch_key, channel)
+        if (text_unknown or function_unknown) and ko.get("number") is not None:
+            text = f"{text} (KO {ko['number']})"  # "Eingang ?: Taster 000 (KO 0)": findable in the ETS
         dpts = ko.get("dpts") if isinstance(ko.get("dpts"), list) else []
         dpt = ",".join(f"{d['main']}.{d.get('sub') or 0:03d}" for d in dpts
                        if isinstance(d, dict) and isinstance(d.get("main"), int))
         node_id = f"ko:{ko_id}"
         g.node(node_id, "ko", f"{text} {function_text}".strip() or ko_id, text=_label(text),
-               functionText=_label(function_text), number=ko.get("number"), flags=flag_names, dpt=dpt)
-        if ch_key in channels:
-            ch_dev, ch = channels[ch_key]
-            prefix = "logic" if "logik" in _resolve(ch.get("name"), ch_key, ch).lower() else "ch"
-            container = f"{prefix}:{ch_dev}/{ch_key}"
+               functionText=_label(function_text), number=ko.get("number"), flags=flag_names, dpt=dpt,
+               rawText=_label(ko.get("text")) if "{{" in str(ko.get("text") or "") else None,
+               rawFunctionText=(_label(ko.get("function_text"))
+                                if "{{" in str(ko.get("function_text") or "") else None))
+        if channel is not None:
+            prefix = "logic" if "logik" in _resolve(channel.get("name"), ch_key, channel).lower() else "ch"
+            container = f"{prefix}:{device_address}/{ch_key}"
         else:
             container = f"dev:{device_address}" if device_address else ""
         if container in g.nodes:
@@ -162,7 +214,10 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
         for position, address in enumerate(links):
             g.node(f"ga:{address}", "ga", address, address=address)
             if flags.get("transmit") and position == 0:
-                g.edge(node_id, f"ga:{address}", "sends")
+                # `transmit` only means "may send". With `write` as well it is either a toggling button
+                # (needs the status) or an input whose T flag is just set (1.0.14 object 46, a window
+                # contact that never sends) -- not decidable from the project, so marked derived.
+                g.edge(node_id, f"ga:{address}", "sends", derived=True if flags.get("write") else None)
                 senders.setdefault(address, set()).add(node_id)
             if flags.get("write"):
                 g.edge(f"ga:{address}", node_id, "receives")
@@ -175,7 +230,9 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
 def _build_rooms(g: _Graph, project: dict, devices: list[tuple[str, dict]], ga_alias: dict[str, str]) -> None:
     def walk(spaces: object, parent: str | None) -> None:
         for key, space in _items(spaces):
-            node_id = f"room:{key}"
+            # xknxproject keys spaces by NAME; functions point at the identifier (`space_id`), and
+            # names are neither stable nor unique (two "Flur" on different floors).
+            node_id = f"room:{space.get('identifier') or key}"
             g.node(node_id, "room", space.get("name") or key, kind=str(space.get("type") or "").lower())
             if parent:
                 g.edge(parent, node_id, "contains")
@@ -274,13 +331,12 @@ _SKIP_KEYS = {"data", "data_template", "variables", "event_data", "service_templ
               "description", "alias", "id", "use_blueprint"}
 
 
-def _collect(node: object, role: str, out: list[tuple[str, str, str]], by_device: dict[str, list[str]],
-             service: str = "") -> None:
+def _collect(node: object, role: str, out: list[tuple[str, str, str]], by_device: dict[str, list[str]]) -> None:
     """Walks a trigger/condition/action tree; collects (role, entity_id, service) from structured
     fields only. A nested `conditions`/`if` inside an action tree is a condition."""
     if isinstance(node, list):
         for item in node:
-            _collect(item, role, out, by_device, service)
+            _collect(item, role, out, by_device)
         return
     if not isinstance(node, dict):
         return
@@ -303,7 +359,7 @@ def _collect(node: object, role: str, out: list[tuple[str, str, str]], by_device
             continue
         child_role = ("condition" if key in ("conditions", "condition", "if") else
                       "trigger" if key in ("triggers", "trigger") and role == "trigger" else role)
-        _collect(value, child_role, out, by_device, step_service if key == "action" else "")
+        _collect(value, child_role, out, by_device)
 
 
 def _build_automations(g: _Graph, sources: dict, views: dict) -> None:
@@ -316,7 +372,8 @@ def _build_automations(g: _Graph, sources: dict, views: dict) -> None:
             config = item.get("config") if isinstance(item.get("config"), dict) else {}
             node_id = f"{_PREFIX[kind]}:{entity_id}"
             g.node(node_id, kind, item.get("name") or entity_id, entityId=entity_id,
-                   mode=str(item.get("mode") or config.get("mode") or ""), enabled=bool(item.get("enabled", True)))
+                   mode=str(item.get("mode") or config.get("mode") or ""),
+                   enabled=bool(item.get("enabled", True)) if kind == "automation" else None)
             found: list[tuple[str, str, str]] = []
             if kind == "automation":
                 _collect(config.get("triggers") or config.get("trigger") or [], "trigger", found, by_device)
@@ -413,7 +470,7 @@ def build_graph(sources: dict) -> dict:
 
 def collapse_channels(graph: dict) -> dict:
     """Display level: folds KO nodes into their channel/logic box (or device). Parallel edges of the
-    same type merge; `attrs.viaKo` lists the KOs, `attrs.flags` the union of their flags; each box gets
+    same type merge (`derived` only if every merged edge is); `attrs.viaKo` lists the KOs, `attrs.flags` the union of their flags; each box gets
     a `summary` from its KO texts, e.g. "BE1 · Eingang 4: Taster 000 (Umschalten)"."""
     nodes = {n["id"]: n for n in graph["nodes"]}
     container: dict[str, str] = {}
@@ -447,9 +504,14 @@ def collapse_channels(graph: dict) -> dict:
             continue
         src, dst = container.get(edge["src"], edge["src"]), container.get(edge["dst"], edge["dst"])
         via = edge["src"] if edge["src"] in container else edge["dst"] if edge["dst"] in container else None
-        key = (src, dst, edge["type"], json.dumps({k: v for k, v in edge["attrs"].items()}, sort_keys=True))
-        entry = merged.setdefault(key, {"src": src, "dst": dst, "type": edge["type"],
-                                        "attrs": dict(edge["attrs"])})
+        # `derived` is not part of the key: a box sends for sure as soon as ONE of its KOs does.
+        attrs = {k: v for k, v in edge["attrs"].items() if k != "derived"}
+        key = (src, dst, edge["type"], json.dumps(attrs, sort_keys=True))
+        entry = merged.get(key)
+        if entry is None:
+            entry = merged[key] = {"src": src, "dst": dst, "type": edge["type"], "attrs": dict(edge["attrs"])}
+        elif not edge["attrs"].get("derived"):
+            entry["attrs"].pop("derived", None)
         if via:
             entry["attrs"].setdefault("viaKo", []).append(via)
             flags = set(entry["attrs"].get("flags", [])) | set(nodes[via]["attrs"].get("flags", []))

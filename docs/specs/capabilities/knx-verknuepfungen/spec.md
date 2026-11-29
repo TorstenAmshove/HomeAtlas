@@ -32,27 +32,58 @@ Quelle: `backend/app/knx_graph.py::build_graph`, Test: `backend/tests/test_knx_e
 ### Requirement: KO-Flags bestimmen die Kanten
 Das System MUSS ein KO mit Flag `transmit` nur auf der ersten verknüpften GA senden lassen (Reihenfolge der
 `group_address_links` unverändert) und mit Flag `write` auf allen verknüpften GAs empfangen lassen; `read`/`update` stehen
-nur als Flags am KO. **[Muss]**
+nur als Flags am KO. `transmit` heißt nur „darf senden“: Hat das KO zusätzlich `write`, ist die `sends`-Kante `derived`
+(„kann senden“), denn ob es wirklich sendet, steht nicht im Projekt (Umschalt-Taster und Eingänge mit gesetztem Ü-Flag sehen
+gleich aus). Kanäle werden pro Gerät geführt, Kanal-IDs sind nur innerhalb eines Geräts eindeutig. **[Muss]**
 
 #### Szenario: KO mit zwei Gruppenadressen
 - **WENN** ein sendendes KO mit zwei GAs verknüpft ist
 - **DANN** gibt es genau eine `sends`-Kante, zur ersten GA
 
-Quelle: `backend/app/knx_graph.py`, Test: `backend/tests/test_knx_graph.py::test_sends_only_first_ga_receives_all`
+#### Szenario: Eingang mit gesetztem Ü-Flag
+- **WENN** ein KO die Flags `write` und `transmit` hat (z. B. Fensterkontakt-Eingang eines Jalousieaktors)
+- **DANN** ist seine `sends`-Kante `derived`; in der Kanalansicht bleibt eine zusammengefasste Kante nur `derived`, wenn alle KOs dahinter es sind
 
-### Requirement: Abgeleitete Rollen sind gekennzeichnet
-Das System MUSS die Rolle GA ↔ HA-Entität bei UI-Entitäten aus `knx/get_entity_config` übernehmen und sonst ableiten
-(GA mit KNX-Empfänger → `switch`, mit KNX-Sender → `state`) und als `derived` kennzeichnen. Automationen und Skripte
-unterscheiden Auslöser, Bedingung und Aktion (nur strukturierte Felder, keine Templates); Skript-/Szenenaufrufe sind
-`calls`, Szenen und Gruppen `contains`, Dashboards `operates` oder `shows`. **[Muss]**
+#### Szenario: Gleiche Kanal-ID auf zwei Geräten
+- **WENN** zwei Geräte desselben Typs dieselbe Kanal-ID haben (z. B. `MD-1_M-1_MI-1_CH-4` auf jedem MDT AKS, `CH-1` in 10 Geräten)
+- **DANN** bleibt jedes KO im Kanal seines eigenen Geräts
 
-Test: `backend/tests/test_knx_graph.py::test_entity_roles_derived_and_ui`, `::test_automation_roles_trigger_condition_action`, `::test_scene_group_dashboard_edges`
+Quelle: `backend/app/knx_graph.py`, Test: `backend/tests/test_knx_graph.py::test_sends_only_first_ga_receives_all`, `::test_transmit_with_write_sends_derived`, `::test_collapse_keeps_derived_only_if_every_ko_is`, `::test_same_channel_id_on_two_devices_stays_apart`
+
+Live-Daten (2026-11-29, ETS 6.4, xknxproject 3.10.0): Die Reihenfolge kommt unverändert aus dem `Links`-Attribut des
+ETS-Projekts (xknxproject sortiert nicht). Die einzigen KOs mit Ü-Flag und mehr als einer GA (1.0.14 O-46, O-75, O-249) sind
+Eingänge, die nie senden; „erste GA = Sende-GA“ ist in diesem Projekt daher nicht prüfbar. Vor #280 hingen 346 von 976 KOs an
+einem fremden Gerät (108 statt 181 Kanal-/Logikknoten).
+> OFFEN: Nach #280 mit `backend/scripts/knx_probe_dump.py` prüfen: 181 Kanal-/Logikknoten, Logik bei 1.0.18, 1.0.19 und 1.9.13. → #280
 
 ### Requirement: Logikbausteine und Platzhalter
 Das System MUSS Kanäle namens „Logik“ als Knoten `logic` (Eingänge: KOs mit `write`, Ausgänge: KOs mit `transmit`) abbilden und
-`{{ChNo}}`/`{{GRP_NO}}` in Anzeigetexten aus Kanal- bzw. Modulinstanz-Nummer auflösen; ist die Nummer unbekannt, bleibt der Rohtext. **[Muss]**
+`{{ChNo}}`/`{{GRP_NO}}` in Anzeigetexten nur auflösen, wo der Wert sicher bekannt ist. `{{GRP_NO}}` kommt aus der
+Modulinstanz-Nummer `MI-<n>`. `{{ChNo}}` kommt aus dem von xknxproject aufgelösten Kanalnamen, und nur, wenn der KO-Text als
+Vorlage auf den ganzen Kanalnamen passt (KO „Kanal {{ChNo}}: 003 Licht“, Kanal „Kanal B: 003 Licht“ → „Kanal B: 003 Licht“).
+Nie aus dem `CH-<n>` der Kanal-ID: Das ist die ID der Kanaldefinition im Applikationsprogramm, die ETS nimmt den Wert aus
+Modul-Argumenten, die xknxproject nicht liefert. Sonst wird `{{ChNo}}` zu `?` und die KO-Nummer angehängt; der Rohtext steht
+in `rawText`/`rawFunctionText`. Andere unbekannte Platzhalter bleiben roh. **[Muss]**
 
-Test: `backend/tests/test_knx_graph.py::test_logic_channel_becomes_box`, `::test_placeholders_resolved_and_raw_kept_when_unknown`
+#### Szenario: Kanalname gibt den Wert nicht her
+- **WENN** KO 0 mit „Eingang {{ChNo}}: Taster 000“ im Kanal `CH-4` „Eingänge A1-P1“ liegt
+- **DANN** heißt es „Eingang ?: Taster 000 (KO 0)“, nicht „Eingang 4“ (die ETS zeigt „Eingang A1“)
+
+Test: `backend/tests/test_knx_graph.py::test_logic_channel_becomes_box`, `::test_placeholders_resolved_and_raw_kept_when_unknown`, `::test_chno_never_from_channel_definition_id`, `::test_chno_from_resolved_channel_name`
+
+Live-Daten (2026-11-29, Abgleich mit der ETS): `{{GRP_NO}}` beim DALI-Gateway `MD-1_M-2_MI-1…12` → G1…G12 ✓; MDT AKS-2416.03
+„Kanal B“ steht im Kanalnamen ✓; MDT BE-32000.02 zählt A1…P1, A2…P2 (herstellerspezifisch, nicht ableitbar → `?`).
+
+### Requirement: ETS-Räume mit stabiler Kennung
+Das System MUSS Räume (Gebäude, Geschoss, Raum, Verteiler) unter ihrer ETS-Kennung als `room:<identifier>` anlegen, den Namen
+nur als Label. xknxproject schlüsselt Räume nach Namen, ETS-Funktionen verweisen aber per `space_id` auf die Kennung, und Namen
+sind weder stabil noch eindeutig. **[Muss]**
+
+#### Szenario: Zwei Räume „Flur“
+- **WENN** es in EG und OG je einen Raum „Flur“ gibt und eine ETS-Funktion auf den im OG verweist
+- **DANN** sind es zwei Raumknoten, und `effect_in` führt zum Flur im OG
+
+Quelle: `backend/app/knx_graph.py::_build_rooms`, Test: `backend/tests/test_knx_graph.py::test_rooms_by_identifier_same_name_on_two_floors`, `::test_empty_locations_and_functions`
 
 ### Requirement: Versionierung nur bei geändertem Inhalt
 Das System MUSS bei jedem Scan den Graphen neu berechnen und nur dann eine neue Version speichern, wenn sich Knoten, Kanten oder
@@ -72,9 +103,11 @@ Quelle: `backend/app/pipeline.py::_read_knx_graph`, Test: `backend/tests/test_pi
 
 ### Requirement: Nur Positivliste speichern
 Das System MUSS im Graphen nur IDs, geschwärzte Namen, Typ, DPT, KO-Flags, Rolle/`derived`, Automations-`mode` und `enabled`
-ablegen; Roh-Konfigurationen, `last_triggered`, Zustände, Webhook-IDs, Tokens und Aktionsdaten nicht. **[Muss]**
+ablegen; Roh-Konfigurationen, `last_triggered`, Zustände, Webhook-IDs, Tokens und Aktionsdaten nicht. `enabled` gibt es nur
+bei Automationen: Bei Skripten heißt der Zustand „läuft/läuft nicht“, bei Szenen ist er die letzte Aktivierung. Beides
+würde den Inhalts-Hash ändern. **[Muss]**
 
-Test: `backend/tests/test_knx_graph.py::test_output_deterministic_and_no_volatile_or_secret_fields`
+Test: `backend/tests/test_knx_graph.py::test_output_deterministic_and_no_volatile_or_secret_fields`, `::test_script_has_no_enabled_attr`, `backend/tests/test_probe_auth_knx_sources.py::test_enabled_only_for_automations`
 
 ## Daten
 
