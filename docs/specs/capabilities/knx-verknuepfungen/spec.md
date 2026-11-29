@@ -32,6 +32,10 @@ Quelle: `backend/app/knx_graph.py::build_graph`, Test: `backend/tests/test_knx_e
 Abgenommen am 2026-11-29 gegen die Live-Instanz (ETS 6.4, xknxproject 3.10.0, 36 Geräte, 976 KOs, 835 GAs) mit
 `backend/scripts/knx_probe_dump.py`: rund 170 Automationen ohne Obergrenze gelesen, 4 Blueprint-Automationen per
 `blueprint/substitute` aufgelöst (kein Rückfall), 2946 Knoten und 4520 Kanten; zwei Scans hintereinander ohne neue Version (Stand vor #280), #273/#280.
+HA-Seite: 699 Entitäten, 163 Automationen, 18 Skripte, 1 Szene, 12 Dashboards; 631 `binds` (alle abgeleitet, keine
+UI-Entitäten: 306 `switch`, 318 `state`, 7 `unknown`), 262 `trigger`, 141 `condition`, 415 `action`, 18 `calls`, 265 `operates`,
+295 `shows`. Das Antwortformat von `knx/get_entities_by_group` passt damit. Unscharf: 124 GA/Entität-Paare tragen `switch`
+und `state` zugleich (auch bei `binary_sensor`); Schärfung → #274.
 
 ### Requirement: KO-Flags bestimmen die Kanten
 Das System MUSS ein KO mit Flag `transmit` nur auf der ersten verknüpften GA senden lassen (Reihenfolge der
