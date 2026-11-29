@@ -1049,11 +1049,14 @@ async def _knx_rest_configs(url: str, token: str, base_url: str) -> dict:
                     except (httpx.HTTPError, ValueError):
                         config = None
                 if isinstance(config, dict):
-                    items[domain].append({
-                        "entityId": entity_id, "name": attrs.get("friendly_name") or entity_id,
-                        "enabled": state.get("state") != "off", "mode": attrs.get("mode") or "",
-                        "config": config,
-                    })
+                    item = {"entityId": entity_id, "name": attrs.get("friendly_name") or entity_id,
+                            "mode": attrs.get("mode") or "", "config": config}
+                    if domain == "automation":
+                        # Only an automation's state means enabled/disabled. A script's `on`/`off`
+                        # is "running"/"idle" and a scene's is its last activation: both are run-time
+                        # state that must not reach the graph (it would change the content hash).
+                        item["enabled"] = state.get("state") != "off"
+                    items[domain].append(item)
 
             jobs = [read_one(state["entity_id"].split(".", 1)[0], state) for state in states
                     if state["entity_id"].split(".", 1)[0] in _KNX_REST_CONFIG_PATHS]
@@ -1166,6 +1169,7 @@ async def ha_read_knx_sources(url: str, account: dict) -> dict:
             for _domain, item, _use in blueprint_jobs:
                 result = next(results)
                 data = result.get("data") if result["ok"] else None
+                item["blueprint"] = True  # only read by scripts/knx_probe_dump.py, never stored
                 if isinstance(data, dict) and isinstance(data.get("substituted_config"), dict):
                     item["config"] = {**item["config"], **data["substituted_config"]}
                     item["config"].pop("use_blueprint", None)

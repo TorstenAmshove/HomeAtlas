@@ -18,8 +18,10 @@ Rules that matter and are easy to break:
 - **Automations/scripts: only structured fields** (`entity_id`, `target.entity_id`, `device_id`
   via the registry). Templates, `data` blocks and template sensors with an indirect relation are
   not evaluated -- guessing there would produce confident-looking wrong edges.
-- **Placeholders** such as `{{ChNo}}`/`{{GRP_NO}}` in manufacturer texts are resolved from the
-  channel / module-instance number when known; otherwise the raw text stays. Not an error.
+- **Placeholders** such as `{{ChNo}}`/`{{GRP_NO}}` in manufacturer texts are resolved when the
+  value is known: `{{ChNo}}` from the channel name xknxproject resolved (never from the `CH-<n>` of
+  the channel id, see `_resolve`), `{{GRP_NO}}` from the module-instance number `MI-<n>`
+  (matches the G1..G12 numbering of a real DALI gateway). Otherwise the raw text stays. Not an error.
 - **Positive list of stored fields** (ids, names redacted via `ha_redact`, type, DPT, KO flags,
   role/derived, automation mode/enabled). Raw configs, `last_triggered`, states, webhook ids,
   tokens and action `data` never enter the graph.
@@ -37,7 +39,6 @@ NODE_TYPES = ("device", "channel", "ko", "ga", "logic", "ha_entity", "automation
               "group", "dashboard", "ets_function", "room")
 _ENTITY_ID = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 _PLACEHOLDER = re.compile(r"\{\{\s*([A-Za-z_]+)\s*\}\}")
-_CH_NO = re.compile(r"CH-(\d+)")
 _MI_NO = re.compile(r"MI-(\d+)")
 _FLAGS = ("read", "write", "communication", "transmit", "update", "read_on_init")
 _LABEL_MAX = 200
@@ -58,19 +59,38 @@ def _items(value: object) -> list[tuple[str, dict]]:
     return []
 
 
+def _chno_from_channel_name(raw: str, match: re.Match, channel: dict | None) -> str | None:
+    """`{{ChNo}}` taken from the channel name xknxproject already resolved with the module arguments.
+
+    The KO text and the channel name come from the same template (`Kanal {{ChNo}}: 003 Licht` vs.
+    `Kanal B`), so the literal text before the placeholder must start the channel name and is
+    followed by the value. No such prefix (a channel named by the user) -> unknown, raw text stays.
+    """
+    prefix = raw[:match.start()].rsplit("}}", 1)[-1]
+    name = str((channel or {}).get("name") or "")
+    if not prefix.strip() or not name:
+        return None
+    found = re.match(re.escape(prefix) + r"([A-Za-z0-9]{1,4})(?![A-Za-z0-9])", name)
+    return found.group(1) if found else None
+
+
 def _resolve(text: object, channel_key: str, channel: dict | None) -> str:
-    """Resolves `{{ChNo}}` / `{{GRP_NO}}`; an unknown number or placeholder keeps the raw token."""
+    """Resolves `{{ChNo}}` / `{{GRP_NO}}`; an unknown number or placeholder keeps the raw token.
+
+    `{{ChNo}}` never comes from the digits in the channel id: `CH-4` is the id of the channel
+    *definition* in the application program, shared by every module instance (MDT AKS: all 23
+    module channels are `..._CH-4`), not the channel number shown in the ETS.
+    """
     raw = str(text or "")
     number = None
     if channel and str(channel.get("number") or "").isdigit():
         number = str(channel["number"])
-    elif m := _CH_NO.search(channel_key or ""):
-        number = m.group(1)
     module = (_MI_NO.search(channel_key or "") or [None, None])[1]
 
     def sub(match: re.Match) -> str:
         name = match.group(1).lower()
-        value = number if name == "chno" else module if name == "grp_no" else None
+        value = (number or _chno_from_channel_name(raw, match, channel)) if name == "chno" else (
+            module if name == "grp_no" else None)
         return value if value is not None else match.group(0)
     return _PLACEHOLDER.sub(sub, raw)
 
@@ -120,16 +140,18 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
     senders: dict[str, set[str]] = {}
     devices = _items(project.get("devices"))
     device_of_ko: dict[str, str] = {}
-    channels: dict[str, tuple[str, dict]] = {}  # channel key -> (device address, channel)
+    # Channel ids are only unique WITHIN a device: every MDT AKS has `MD-1_M-1_MI-1_CH-4`, every
+    # binary input `CH-4`. Keyed by the channel id alone, the last device would take every KO.
+    channels: dict[tuple[str, str], dict] = {}  # (device address, channel key) -> channel
     for address, device in devices:
         g.node(f"dev:{address}", "device", device.get("name") or address, address=address,
                manufacturer=_label(device.get("manufacturer_name")), product=_label(device.get("product_name")))
         for ch_key, channel in _items(device.get("channels")):
-            channels[ch_key] = (address, channel)
+            channels[(address, ch_key)] = channel
         for ko_id in device.get("communication_object_ids") or []:
             device_of_ko[str(ko_id)] = address
 
-    for ch_key, (address, channel) in channels.items():
+    for (address, ch_key), channel in channels.items():
         name = _resolve(channel.get("name"), ch_key, channel)
         is_logic = "logik" in name.lower()
         g.node(f"{'logic' if is_logic else 'ch'}:{address}/{ch_key}", "logic" if is_logic else "channel",
@@ -139,7 +161,7 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
     for ko_id, ko in _items(project.get("communication_objects")):
         device_address = str(ko.get("device_address") or device_of_ko.get(ko_id) or "")
         ch_key = str(ko.get("channel") or "")
-        channel = channels.get(ch_key, (None, None))[1]
+        channel = channels.get((device_address, ch_key))
         flags = ko.get("flags") if isinstance(ko.get("flags"), dict) else {}
         flag_names = sorted(f for f in _FLAGS if flags.get(f))
         text = _resolve(ko.get("text"), ch_key, channel)
@@ -150,10 +172,9 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
         node_id = f"ko:{ko_id}"
         g.node(node_id, "ko", f"{text} {function_text}".strip() or ko_id, text=_label(text),
                functionText=_label(function_text), number=ko.get("number"), flags=flag_names, dpt=dpt)
-        if ch_key in channels:
-            ch_dev, ch = channels[ch_key]
-            prefix = "logic" if "logik" in _resolve(ch.get("name"), ch_key, ch).lower() else "ch"
-            container = f"{prefix}:{ch_dev}/{ch_key}"
+        if channel is not None:
+            prefix = "logic" if "logik" in _resolve(channel.get("name"), ch_key, channel).lower() else "ch"
+            container = f"{prefix}:{device_address}/{ch_key}"
         else:
             container = f"dev:{device_address}" if device_address else ""
         if container in g.nodes:
@@ -274,13 +295,12 @@ _SKIP_KEYS = {"data", "data_template", "variables", "event_data", "service_templ
               "description", "alias", "id", "use_blueprint"}
 
 
-def _collect(node: object, role: str, out: list[tuple[str, str, str]], by_device: dict[str, list[str]],
-             service: str = "") -> None:
+def _collect(node: object, role: str, out: list[tuple[str, str, str]], by_device: dict[str, list[str]]) -> None:
     """Walks a trigger/condition/action tree; collects (role, entity_id, service) from structured
     fields only. A nested `conditions`/`if` inside an action tree is a condition."""
     if isinstance(node, list):
         for item in node:
-            _collect(item, role, out, by_device, service)
+            _collect(item, role, out, by_device)
         return
     if not isinstance(node, dict):
         return
@@ -303,7 +323,7 @@ def _collect(node: object, role: str, out: list[tuple[str, str, str]], by_device
             continue
         child_role = ("condition" if key in ("conditions", "condition", "if") else
                       "trigger" if key in ("triggers", "trigger") and role == "trigger" else role)
-        _collect(value, child_role, out, by_device, step_service if key == "action" else "")
+        _collect(value, child_role, out, by_device)
 
 
 def _build_automations(g: _Graph, sources: dict, views: dict) -> None:
@@ -316,7 +336,8 @@ def _build_automations(g: _Graph, sources: dict, views: dict) -> None:
             config = item.get("config") if isinstance(item.get("config"), dict) else {}
             node_id = f"{_PREFIX[kind]}:{entity_id}"
             g.node(node_id, kind, item.get("name") or entity_id, entityId=entity_id,
-                   mode=str(item.get("mode") or config.get("mode") or ""), enabled=bool(item.get("enabled", True)))
+                   mode=str(item.get("mode") or config.get("mode") or ""),
+                   enabled=bool(item.get("enabled", True)) if kind == "automation" else None)
             found: list[tuple[str, str, str]] = []
             if kind == "automation":
                 _collect(config.get("triggers") or config.get("trigger") or [], "trigger", found, by_device)

@@ -41,7 +41,7 @@ def test_placeholders_resolved_and_raw_kept_when_unknown():
     g = {n["id"]: n for n in _g()["nodes"]}
     assert g["ko:ko1"]["attrs"]["text"] == "Taster 4"
     assert g["ch:1.1.1/CH-4"]["label"] == "Eingang 4: Taster 000"
-    assert g["ko:ko3"]["attrs"]["text"] == "Schalten 1"  # number from the channel id CH-1
+    assert g["ko:ko3"]["attrs"]["text"] == "Schalten {{ChNo}}"  # CH-1 is a definition id, no number
     assert g["ko:ko4"]["attrs"]["text"] == "Gruppe 1 {{Other}}"  # MI-1; unknown placeholder stays
     src = sources()
     src["project"]["communication_objects"]["ko1"]["channel"] = ""
@@ -172,3 +172,64 @@ def test_output_deterministic_and_no_volatile_or_secret_fields():
     secret = copy.deepcopy(sources())
     secret["automations"][0]["name"] = "Tür password=hunter2"
     assert "hunter2" not in json.dumps(_g(secret))
+
+
+def _module_channels(names: dict[str, str], texts: dict[str, tuple[str, str]]):
+    """Device 1.1.9 with module channels: names {channel key: name}, texts {ko: (channel, text)}."""
+    src = sources()
+    project = src["project"]
+    project["devices"]["1.1.9"] = {"name": "AKS", "channels": {
+        k: {"identifier": k, "name": v} for k, v in names.items()}, "communication_object_ids": list(texts)}
+    for ko_id, (channel, text) in texts.items():
+        project["communication_objects"][ko_id] = {"text": text, "channel": channel, "device_address": "1.1.9",
+                                                   "flags": {"write": True}, "group_address_links": ["1/1/3"]}
+    return {n["id"]: n for n in _g(src)["nodes"]}
+
+
+def test_chno_never_from_channel_definition_id():
+    """Real MDT AKS-2416.03: every module channel is `MD-1_M-<n>_MI-1_CH-4`; the 4 is not ChNo."""
+    nodes = _module_channels({"MD-1_M-1_MI-1_CH-4": "003 Licht", "MD-1_M-4_MI-1_CH-4": "005 Licht"},
+                             {"kb": ("MD-1_M-1_MI-1_CH-4", "Kanal {{ChNo}}: 003 Licht"),
+                              "kc": ("MD-1_M-4_MI-1_CH-4", "Kanal {{ChNo}}: 005 Licht")})
+    assert nodes["ko:kb"]["attrs"]["text"] == "Kanal {{ChNo}}: 003 Licht"
+    assert nodes["ko:kc"]["attrs"]["text"] == "Kanal {{ChNo}}: 005 Licht"
+
+
+def test_chno_from_resolved_channel_name():
+    nodes = _module_channels({"MD-1_M-1_MI-1_CH-4": "Kanal B", "MD-1_M-4_MI-1_CH-4": "Kanal C: 005 Licht",
+                              "MD-2_M-1_MI-1_CH-4": "Eingang 12", "MD-2_M-2_MI-1_CH-4": "Kanal Bxyzw"},
+                             {"kb": ("MD-1_M-1_MI-1_CH-4", "Kanal {{ChNo}}: 003 Licht"),
+                              "kc": ("MD-1_M-4_MI-1_CH-4", "Kanal {{ChNo}}: 005 Licht"),
+                              "e12": ("MD-2_M-1_MI-1_CH-4", "Eingang {{ChNo}} kurz: Taster 001"),
+                              "lead": ("MD-2_M-1_MI-1_CH-4", "{{ChNo}} Licht"),
+                              "long": ("MD-2_M-2_MI-1_CH-4", "Kanal {{ChNo}}: x")})
+    assert nodes["ko:kb"]["attrs"]["text"] == "Kanal B: 003 Licht"
+    assert nodes["ko:kc"]["attrs"]["text"] == "Kanal C: 005 Licht"
+    assert nodes["ko:e12"]["attrs"]["text"] == "Eingang 12 kurz: Taster 001"
+    assert nodes["ko:lead"]["attrs"]["text"] == "{{ChNo}} Licht"  # no literal prefix to anchor on
+    assert nodes["ko:long"]["attrs"]["text"] == "Kanal {{ChNo}}: x"  # not a channel number
+
+
+def test_script_has_no_enabled_attr():
+    src = sources()
+    src["scripts"] = [{"entityId": "script.s1", "name": "s1", "enabled": False, "config": {"sequence": []}}]
+    node = next(n for n in _g(src)["nodes"] if n["id"] == "script:script.s1")
+    assert "enabled" not in node["attrs"]
+
+
+def test_same_channel_id_on_two_devices_stays_apart():
+    """Two identical MDT actuators both have `MD-1_M-1_MI-1_CH-4`; each KO stays with its device."""
+    src = sources()
+    project = src["project"]
+    for address, ko_id in (("1.0.23", "k23"), ("1.0.24", "k24")):
+        project["devices"][address] = {"name": f"AKS {address}", "communication_object_ids": [ko_id],
+                                       "channels": {"MD-1_M-1_MI-1_CH-4": {"identifier": "MD-1_M-1_MI-1_CH-4",
+                                                                          "name": "Kanal B"}}}
+        project["communication_objects"][ko_id] = {"text": "Kanal {{ChNo}}: Licht", "device_address": address,
+                                                   "channel": "MD-1_M-1_MI-1_CH-4", "flags": {"write": True},
+                                                   "group_address_links": ["1/1/3"]}
+    g = _g(src)
+    for address, ko_id in (("1.0.23", "k23"), ("1.0.24", "k24")):
+        channel = f"ch:{address}/MD-1_M-1_MI-1_CH-4"
+        assert _edges(g, "contains", f"dev:{address}", channel)
+        assert [e["dst"] for e in _edges(g, "contains", src=channel)] == [f"ko:{ko_id}"]

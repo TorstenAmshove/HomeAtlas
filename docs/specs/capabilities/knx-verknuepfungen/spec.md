@@ -38,6 +38,16 @@ nur als Flags am KO. **[Muss]**
 - **WENN** ein sendendes KO mit zwei GAs verknüpft ist
 - **DANN** gibt es genau eine `sends`-Kante, zur ersten GA
 
+#### Szenario: Gleiche Kanal-ID auf zwei Geräten
+- **WENN** zwei Geräte desselben Typs dieselbe Kanal-ID haben (Kanal-IDs sind nur innerhalb eines Geräts eindeutig, z. B. `MD-1_M-1_MI-1_CH-4` auf jedem MDT AKS)
+- **DANN** bleibt jedes KO im Kanal seines eigenen Geräts
+
+Test: `backend/tests/test_knx_graph.py::test_same_channel_id_on_two_devices_stays_apart`
+
+Live-Daten (2026-11-29, ETS 6.4, xknxproject 3.10.0): Die Reihenfolge kommt unverändert aus dem `Links`-Attribut des
+ETS-Projekts (xknxproject sortiert nicht, die gelieferten Listen sind unsortiert). Nur 3 sendende KOs haben mehr als eine GA.
+> OFFEN: Bei einem dieser 3 KOs in der ETS bestätigen, dass die erste GA die Sende-GA ist. → #273
+
 Quelle: `backend/app/knx_graph.py`, Test: `backend/tests/test_knx_graph.py::test_sends_only_first_ga_receives_all`
 
 ### Requirement: Abgeleitete Rollen sind gekennzeichnet
@@ -50,9 +60,22 @@ Test: `backend/tests/test_knx_graph.py::test_entity_roles_derived_and_ui`, `::te
 
 ### Requirement: Logikbausteine und Platzhalter
 Das System MUSS Kanäle namens „Logik“ als Knoten `logic` (Eingänge: KOs mit `write`, Ausgänge: KOs mit `transmit`) abbilden und
-`{{ChNo}}`/`{{GRP_NO}}` in Anzeigetexten aus Kanal- bzw. Modulinstanz-Nummer auflösen; ist die Nummer unbekannt, bleibt der Rohtext. **[Muss]**
+`{{ChNo}}`/`{{GRP_NO}}` in Anzeigetexten auflösen, wo der Wert bekannt ist; sonst bleibt der Rohtext. `{{ChNo}}` kommt aus dem
+von xknxproject aufgelösten Kanalnamen (der Text vor dem Platzhalter muss den Kanalnamen einleiten, z. B. KO
+„Kanal {{ChNo}}: 003 Licht“ und Kanal „Kanal B“ → „Kanal B: 003 Licht“), nie aus dem `CH-<n>` der Kanal-ID: Das ist die
+ID der Kanaldefinition im Applikationsprogramm (alle Modulkanäle eines MDT AKS-2416.03 sind `…_CH-4`). `{{GRP_NO}}` kommt
+aus der Modulinstanz-Nummer `MI-<n>`. **[Muss]**
 
-Test: `backend/tests/test_knx_graph.py::test_logic_channel_becomes_box`, `::test_placeholders_resolved_and_raw_kept_when_unknown`
+#### Szenario: Kanal-ID ist keine Kanalnummer
+- **WENN** ein KO-Text `{{ChNo}}` enthält und der Kanalname den Wert nicht hergibt
+- **DANN** bleibt der Rohtext, auch wenn die Kanal-ID auf `CH-<n>` endet
+
+Test: `backend/tests/test_knx_graph.py::test_logic_channel_becomes_box`, `::test_placeholders_resolved_and_raw_kept_when_unknown`, `::test_chno_never_from_channel_definition_id`, `::test_chno_from_resolved_channel_name`
+
+Live-Daten (2026-11-29): `{{GRP_NO}}` beim DALI-Gateway `MD-1_M-2_MI-1…12` → G1…G12, stimmig. `{{ChNo}}` wurde vorher aus
+`CH-<n>` genommen und war deshalb falsch (überall „Kanal 4“, „Eingang 4“, „Logik 3“).
+> OFFEN: Ob die Kanalnamen den `{{ChNo}}`-Wert hergeben, mit `backend/scripts/knx_probe_dump.py` prüfen; G1 („100 Spots“) in der ETS bestätigen. → #273
+
 
 ### Requirement: Versionierung nur bei geändertem Inhalt
 Das System MUSS bei jedem Scan den Graphen neu berechnen und nur dann eine neue Version speichern, wenn sich Knoten, Kanten oder
@@ -72,9 +95,11 @@ Quelle: `backend/app/pipeline.py::_read_knx_graph`, Test: `backend/tests/test_pi
 
 ### Requirement: Nur Positivliste speichern
 Das System MUSS im Graphen nur IDs, geschwärzte Namen, Typ, DPT, KO-Flags, Rolle/`derived`, Automations-`mode` und `enabled`
-ablegen; Roh-Konfigurationen, `last_triggered`, Zustände, Webhook-IDs, Tokens und Aktionsdaten nicht. **[Muss]**
+ablegen; Roh-Konfigurationen, `last_triggered`, Zustände, Webhook-IDs, Tokens und Aktionsdaten nicht. `enabled` gibt es nur
+bei Automationen: Bei Skripten heißt der Zustand „läuft/läuft nicht“, bei Szenen ist er die letzte Aktivierung. Beides
+würde den Inhalts-Hash ändern. **[Muss]**
 
-Test: `backend/tests/test_knx_graph.py::test_output_deterministic_and_no_volatile_or_secret_fields`
+Test: `backend/tests/test_knx_graph.py::test_output_deterministic_and_no_volatile_or_secret_fields`, `::test_script_has_no_enabled_attr`, `backend/tests/test_probe_auth_knx_sources.py::test_enabled_only_for_automations`
 
 ## Daten
 

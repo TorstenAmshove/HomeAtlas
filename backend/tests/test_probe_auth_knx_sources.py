@@ -193,3 +193,16 @@ def test_blueprint_substitute_failure_falls_back_to_inputs(monkeypatch):
     out = _run(probe_auth.ha_read_knx_sources("http://ha", {}))
     assert out["ok"] and out["sources"]["automations"][0]["blueprintFallback"] is True
     assert any("Blueprint" in w for w in out["warnings"])
+
+
+def test_enabled_only_for_automations(monkeypatch):
+    """A script's state is running/idle and a scene's its last activation -- run-time state that would
+    change the graph hash between two otherwise identical scans."""
+    _ws(monkeypatch, lambda c, n: _round1() if n == 1 else {"ok": True, "results": [_ok({})] * len(c)})
+    states = [{"entity_id": "automation.a1", "state": "off", "attributes": {"id": "a1"}},
+              {"entity_id": "script.s1", "state": "on", "attributes": {}},
+              {"entity_id": "scene.sc1", "state": "2026-11-29T20:00:00+00:00", "attributes": {"id": "sc1"}}]
+    _rest(monkeypatch, _basic_rest(states))
+    src = _run(probe_auth.ha_read_knx_sources("http://ha", {}))["sources"]
+    assert src["automations"][0]["enabled"] is False
+    assert "enabled" not in src["scripts"][0] and "enabled" not in src["scenes"][0]
