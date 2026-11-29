@@ -4,6 +4,7 @@ per device channel, blueprint substitution.
 
 Usage (from backend/): HOMEATLAS_DB_PATH=... HOMEATLAS_KEY_PATH=... python scripts/knx_probe_dump.py
 In the container (the image has no scripts/): `docker cp` it to /app/scripts/ and run it with `-w /app`.
+`--find <text>` additionally prints the channel-view chain around matching GAs/entities.
 Prints only ids, names, flags and placeholder texts -- no tokens, no raw configurations."""
 import asyncio
 import sys
@@ -15,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app import db, knx_graph, probe_auth  # noqa: E402
 
 
-async def main() -> int:
+async def main(find: str = "") -> int:
     accounts = [a for a in db.list_accounts(None) if a.get("category") == "homeassistant" and a.get("allowProbe")]
     if not accounts:
         print("Kein freigegebener Home-Assistant-Zugang.")
@@ -65,10 +66,42 @@ async def main() -> int:
     derived = sum(1 for e in sends if e["attrs"].get("derived"))
     print(f"effect_in: {edges['effect_in']}, installed_in: {edges['installed_in']}, "
           f"sends: {len(sends) - derived} sicher + {derived} 'kann senden'")
+    print("\n== HA-Seite ==")
+    print(f"HA-Entitäten: {types['ha_entity']}, Automationen: {types['automation']}, Skripte: {types['script']}, "
+          f"Szenen: {types['scene']}, Dashboards: {types['dashboard']}")
+    binds = [e for e in graph["edges"] if e["type"] == "binds"]
+    roles = Counter((e["attrs"].get("role"), "abgeleitet" if e["attrs"].get("derived") else "aus HA") for e in binds)
+    print("GA -> Entität (binds):", dict(sorted(roles.items())))
+    pairs = Counter((e["src"], e["dst"]) for e in binds)
+    print(f"GA/Entität-Paare mit 'switch' UND 'state' zugleich: {sum(1 for n in pairs.values() if n > 1)}")
+    print("Automationen/Skripte -> Entität:", {t: edges[t] for t in ("trigger", "condition", "action", "calls", "input")})
+    print("Szenen/Gruppen/Dashboards:", {t: edges[t] for t in ("operates", "shows")})
+    if find:
+        _print_chains(graph, find)
     print(f"\nKnoten: {len(graph['nodes'])}, Kanten: {len(graph['edges'])}")
     return 0
 
 
+def _print_chains(graph: dict, find: str) -> None:
+    """Channel view around every GA/entity whose label or id contains `find` (at most 5)."""
+    view = knx_graph.collapse_channels(graph)
+    nodes = {n["id"]: n for n in view["nodes"]}
+    hits = [n for n in view["nodes"] if n["type"] in ("ga", "ha_entity")
+            and find.lower() in (n["label"] + " " + n["id"]).lower()]
+    print(f"\n== Kette um '{find}' ({len(hits)} Treffer, höchstens 5) ==")
+    for hit in hits[:5]:
+        print(f"\n{hit['id']}  {hit['label']!r}")
+        for edge in view["edges"]:
+            if hit["id"] not in (edge["src"], edge["dst"]) or edge["type"] == "contains":
+                continue
+            other = nodes.get(edge["dst"] if edge["src"] == hit["id"] else edge["src"], {})
+            arrow = "->" if edge["src"] == hit["id"] else "<-"
+            extra = {k: v for k, v in edge["attrs"].items() if k in ("role", "derived")}
+            label = (other.get("attrs") or {}).get("summary") or other.get("label")
+            print(f"  {arrow} {edge['type']:<9} {other.get('type', '?'):<10} {label!r} {extra or ''}")
+
+
 if __name__ == "__main__":
     db.init_db()
-    sys.exit(asyncio.run(main()))
+    args = sys.argv[1:]
+    sys.exit(asyncio.run(main(args[args.index("--find") + 1] if "--find" in args[:-1] else "")))
