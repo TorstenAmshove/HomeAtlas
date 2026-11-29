@@ -83,7 +83,35 @@ Live-Daten (2026-11-29, Abgleich mit der ETS): `{{GRP_NO}}` beim DALI-Gateway `M
 „Kanal B“ steht im Kanalnamen ✓; MDT BE-32000.02 zählt A1…P1, A2…P2 (herstellerspezifisch, nicht ableitbar → `?`).
 Nach #280: beide AKS-2416.03 (1.0.23, 1.0.24) ergeben „Kanal B“ … „Kanal X“ aus den Kanalnamen; die Binäreingänge (1.0.18,
 1.0.19, 1.0.20, 1.9.13; Kanäle „Eingänge A1-P1“, „Eingänge A-H“, „Logik“) ergeben wie vorgesehen `?` mit KO-Nummer. Die
-DALI-Gruppen von 1.0.5 haben in xknxproject keinen Kanaleintrag; ihre KOs hängen deshalb direkt am Gerät.
+DALI-Gruppen von 1.0.5 haben in xknxproject keinen Kanaleintrag; ihre KOs trugen vor #274 deshalb alle am Gerät (ein Kasten
+„1.0.5“), seitdem bekommt jede Gruppe einen eigenen Kanalknoten (siehe unten).
+
+### Requirement: Kanäle ohne Eintrag im Gerät
+Das System MUSS ein KO, dessen `channel` im Gerät nicht als Kanal geführt wird (DALI-Gruppen), unter einem eigenen Kanalknoten
+`ch:<Gerät>/<Kanal>` ablegen (ohne `number`, Label aus dem aufgelösten Text des KO mit der kleinsten Nummer, sonst der Kanalschlüssel),
+statt alle KOs des Geräts in einem Kasten zusammenzufassen. KOs ohne Kanal oder ohne Geräteadresse bleiben wie bisher am Gerät bzw. ohne
+Container. **[Muss]**
+
+#### Szenario: Zwei DALI-Gruppen
+- **WENN** ein Gerät ohne `channels` KOs mit `…_MI-1_CH-1` und `…_MI-2_CH-1` hat
+- **DANN** gibt es zwei Kanalknoten, deren Labels „G1“ bzw. „G2“ enthalten
+
+Quelle: `backend/app/knx_graph.py::_build_ets`, Test: `backend/tests/test_knx_graph.py::test_ko_with_channel_but_no_device_channel_gets_own_node`, `::test_orphan_channel_ids_stable_and_hash_stable`, `::test_ko_without_channel_stays_on_device`, `::test_orphan_channel_same_key_on_two_devices`, `::test_collapse_channels_handles_channel_without_number`
+
+### Requirement: Rollen GA → Entität aus den KO-Flags
+Das System MUSS die Rolle einer GA gegenüber einer Entität (`binds`, `derived`) aus den KO-Flags schärfen: nur lesende Domänen
+(`binary_sensor`, `sensor`, `device_tracker`, `weather`, `event`) erhalten nur `state`; sonst `switch` nur, wenn die GA einen Empfänger ohne
+Übertragen-Flag hat (Aktoreingang), und `state` nur, wenn sie einen Sender ohne Schreib-Flag hat (Status-/Sensorausgang). Ein Umschalt-Taster
+(Schreiben + Übertragen) entscheidet keine Rolle; bleibt nichts übrig, gelten wie zuvor beide Rollen. Rollen aus `knx/get_entity_config` haben
+Vorrang. **[Muss]**
+
+Test: `backend/tests/test_knx_graph.py::test_binary_sensor_never_gets_switch_role`, `::test_role_switch_needs_receiver_without_transmit`, `::test_role_state_needs_sender_without_write`, `::test_toggle_button_does_not_decide_role`, `::test_role_fallback_both_derived`, `::test_cover_and_climate_count_as_writing_domains`, `::test_ui_entity_roles_win`, `::test_fixture_pairs_with_both_roles_drop`
+
+### Requirement: Lesen in Aktionen ist keine Aktion
+Das System MUSS in Automationen und Skripten `wait_for_trigger` als Auslöser (`trigger`) und `until`/`while` als Bedingung (`condition`) werten,
+auch verschachtelt in `choose`/`repeat`; sie erzeugen keine `action`-Kante. **[Muss]**
+
+Test: `backend/tests/test_knx_graph.py::test_wait_for_trigger_and_until_while_are_not_actions`
 
 ### Requirement: ETS-Räume mit stabiler Kennung
 Das System MUSS Räume (Gebäude, Geschoss, Raum, Verteiler) unter ihrer ETS-Kennung als `room:<identifier>` anlegen, den Namen
@@ -141,7 +169,7 @@ Test: `backend/tests/test_knx_api.py`
 ## Nicht-Ziele und Grenzen
 
 - Kein eigener `.knxproj`-Import, keine ETS-Parameter/Logikfunktionen, keine gespeicherten Telegramme.
-- Kein Zugriff aus `tools.py`/MCP (eigenes ADR in #274), kein schreibender Zugriff auf HA oder KNX.
+- Der Assistent liest den Graphen nur über `explain_links` ([assistent-chat-und-mcp](../assistent-chat-und-mcp/spec.md), ADR-0029); kein schreibender Zugriff auf HA oder KNX.
 - Template-Sensoren mit nur indirektem Bezug und Blueprint-Interna werden nicht ausgewertet.
 
 ## Ist-Implementierung (nur Referenz, [Impl])

@@ -459,7 +459,7 @@ Zustand), `get_ha_logbook` (inkl. `context_entity_id`/`context_domain`/`context_
 Ursache), `get_ha_error_log` (letzte 200 Zeilen, höchstens 20 000 Zeichen) sowie `list_ha_traces`
 (letzte 10 Läufe einer `automation.*`/`script.*`) und `get_ha_trace` (Trigger, Bedingungen, Ablauf,
 Fehler eines Laufs, höchstens 16 000 Zeichen). Es DÜRFEN nur GET-Aufrufe und die WebSocket-Befehle
-`trace/list`/`trace/get` (die übrigen WebSocket-Befehle der Allowlist nach ADR-0028 gehören dem Scan; der KNX-Verknüpfungsgraph ist **nicht** Teil der Werkzeuge) sowie als Rückfall bei HTTP 404 auf `/api/error_log` `system_log/list` gesendet werden ([ADR-0018](../../../adr/0018-wan-status-und-lesepfade.md)). Zeiträume MÜSSEN auf 1–7 Tage (Standard 7) und Eintragszahlen auf
+`trace/list`/`trace/get` (die übrigen WebSocket-Befehle der Allowlist nach ADR-0028 gehören dem Scan; der KNX-Verknüpfungsgraph gehört dem Scan und wird nur über `explain_links` gelesen, siehe unten) sowie als Rückfall bei HTTP 404 auf `/api/error_log` `system_log/list` gesendet werden ([ADR-0018](../../../adr/0018-wan-status-und-lesepfade.md)). Zeiträume MÜSSEN auf 1–7 Tage (Standard 7) und Eintragszahlen auf
 200 (Verlauf) bzw. 100 (Logbuch) begrenzt werden; Kürzung MUSS im Ergebnis als `truncated` und
 `note` stehen. Texte aus Fehlerlog, Logbuch, Zuständen und Fehlermeldungen MÜSSEN vor dem Kürzen
 geschwärzt werden (Bearer-Tokens, JWTs, `token`/`password`/`secret`/`api_key`-Werte,
@@ -476,6 +476,34 @@ geschwärzt werden (Bearer-Tokens, JWTs, `token`/`password`/`secret`/`api_key`-W
 - **DANN** lautet das Ergebnis ein Fehler mit der Liste aus ID und Bezeichnung
 
 Quelle: `backend/app/tools.py` (`_dispatch_ha_read`), `backend/app/probe_auth.py` (`ha_get_states`, `ha_history`, `ha_logbook`, `ha_error_log`, `ha_traces`, `_ha_ws_call`, `ha_redact`), Tests: `backend/tests/test_probe_auth_ha_live.py`, `backend/tests/test_tools_ha_live.py`, `backend/tests/test_probe_auth_ha_ws.py`
+
+### Requirement: KNX-Verknüpfungen erklären
+Das System MUSS dem Assistenten (jede Rolle, jeder MCP-Client) das nur lesende Werkzeug `explain_links` anbieten ([ADR-0029](../../../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md)). Es liest den
+**gespeicherten** Graphen (Kanalansicht) über das reine Modul `knx_explain.py` (kein Netz, keine DB, kein Quellmodul). Einstieg: `entity_id`, Name,
+GA-Adresse/-Name, physikalische Adresse/Gerätename, Name einer Automation/eines Skripts/einer Szene oder ETS-Funktion; stufenweise (exakte Kennung,
+exakter Name, Teilstring), bei mehreren Treffern eine Kandidatenliste (höchstens 10, mit `total`), nie geraten; `nodeId` wählt aus der Liste und hat
+Vorrang. Die Antwort trennt `sicher` (sendet laut Projekt) von `kannSenden` (nur Schreib- und Übertragen-Flag), liefert Automationen mit Auslösern und
+Bedingungen, Skripte, Szenen, Dashboards und Empfänger sowie, wohin der Status geht; `depth` 1–4 (Standard 2, ungültig → Standard). Je Abschnitt
+höchstens 25 Einträge (`total`, `truncated`), insgesamt höchstens 12 000 Zeichen. Das Feld `hinweis` erklärt `?` genau einmal und nennt die Grenze
+(Logikfunktion und ETS-Parameter unbekannt). Ohne Graph kommt ein Hinweis. **[Muss]**
+
+Mit `include_telegrams` (nur echter Boolean) werden zusätzlich **live** per `knx/query_telegrams` die letzten Telegramme auf den GAs der Kette abgefragt:
+je GA eine Abfrage (`destinations`, `limit` 5, `start_time` = jetzt − 10 Tage) über eine Verbindung, höchstens 6 GAs (Sender-GAs zuerst) und 30
+Telegramme, Werte auf 80 Zeichen gekürzt und geschwärzt, Richtung `Outgoing` als „Home Assistant selbst“. Der Absender wird über die physikalische
+Adresse auf Gerät und Kanal des Graphen aufgelöst, sonst gilt der Name von Home Assistant. Das Konto kommt nur über den Opt-in „Zum Auslesen verwenden“
+(`accountId` bei mehreren); ein Fehler dort lässt den Graphteil gültig (`telegramsError`). Telegramme werden **nie** im Graphen oder einer eigenen
+Tabelle gespeichert; als Teil eines Chat-Ergebnisses stehen sie wie die HA-Logbuch-Ergebnisse in der Chat-Historie. **[Muss]**
+Die Form von `knx/query_telegrams` ist aus dem Home-Assistant-Quellcode 2026.11.3 belegt, live noch nicht abgenommen **[Impl]**.
+
+#### Szenario: Wer schaltet die Deckenlampe
+- **WENN** das LLM `explain_links` mit `query=light.decke` ruft
+- **DANN** nennt die Antwort die sendenden Kanäle (Taster), den Aktorkanal, Automationen/Skripte/Szenen mit Aktion darauf samt Auslösern und die Empfänger des Status
+
+#### Szenario: Mehrdeutiger Name
+- **WENN** der Name mehrere Knoten trifft
+- **DANN** kommt eine Kandidatenliste statt einer Auswahl
+
+Quelle: `backend/app/knx_explain.py`, `backend/app/tools.py` (`_dispatch_knx`, `_knx_telegrams`), `backend/app/probe_auth.py` (`ha_knx_telegrams`), `backend/app/prompts.py`, Tests: `backend/tests/test_knx_explain.py`, `backend/tests/test_tools_knx.py`, `backend/tests/test_probe_auth_ha_ws.py::test_knx_telegrams_one_query_per_ga_with_limit_and_start_time`
 
 ### Requirement: Externer MCP-Endpunkt
 Das System MUSS unter `/api/mcp` einen MCP-Server (Streamable HTTP, zustandslos, JSON-Antworten)

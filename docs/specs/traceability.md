@@ -113,7 +113,7 @@ Lücken: **0**
 | `systems` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [credentialed-probing](capabilities/credentialed-probing/spec.md), [dashboard](capabilities/dashboard/spec.md), [discovery-und-scan](capabilities/discovery-und-scan/spec.md), [dokumentation](capabilities/dokumentation/spec.md), [einstellungen-und-llm-provider](capabilities/einstellungen-und-llm-provider/spec.md), [erreichbarkeit](capabilities/erreichbarkeit/spec.md), [inventar](capabilities/inventar/spec.md), [klassifikation-llm](capabilities/klassifikation-llm/spec.md), [monitoring](capabilities/monitoring/spec.md), [netzwerkressourcen-vlans](capabilities/netzwerkressourcen-vlans/spec.md), [setup-wizard](capabilities/setup-wizard/spec.md), [topologie](capabilities/topologie/spec.md), [zugangsdaten](capabilities/zugangsdaten/spec.md) |
 | `users` | [auth-und-rollen](capabilities/auth-und-rollen/spec.md) |
 
-## KI-Werkzeuge (32)
+## KI-Werkzeuge (33)
 
 | Eintrag | Spec |
 |---|---|
@@ -141,6 +141,7 @@ Lücken: **0**
 | `get_proxmox_node` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md) |
 | `get_ha_error_log` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md) |
 | `list_ha_traces` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md) |
+| `explain_links` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [knx-verknuepfungen](capabilities/knx-verknuepfungen/spec.md) |
 | `get_ha_trace` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md) |
 | `internet_check` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [dashboard](capabilities/dashboard/spec.md), [diagnose](capabilities/diagnose/spec.md) |
 | `ping_host` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [diagnose](capabilities/diagnose/spec.md) |
@@ -158,7 +159,7 @@ Lücken: **0**
 | `DocsPage` | [dokumentation](capabilities/dokumentation/spec.md) |
 | `SettingsPage` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [auth-und-rollen](capabilities/auth-und-rollen/spec.md), [diagnose](capabilities/diagnose/spec.md), [discovery-und-scan](capabilities/discovery-und-scan/spec.md), [einstellungen-und-llm-provider](capabilities/einstellungen-und-llm-provider/spec.md), [firewall](capabilities/firewall/spec.md), [monitoring](capabilities/monitoring/spec.md), [netzwerkressourcen-vlans](capabilities/netzwerkressourcen-vlans/spec.md) |
 
-## ADRs in der Constitution (28)
+## ADRs in der Constitution (29)
 
 Quelle links sind die Dateien in `docs/adr/`, rechts die Regeln in [constitution.md](constitution.md),
 die auf das ADR verlinken.
@@ -193,3 +194,4 @@ die auf das ADR verlinken.
 | [ADR-0026](../adr/0026-unifi-port-vlans-netzaufloesung.md) | Akzeptiert, ergänzt ADR-0025 | L2 |  |
 | [ADR-0027](../adr/0027-unifi-geraete-uplink-und-gateway-ports.md) | Akzeptiert, ergänzt ADR-0025 und ADR-0026 | L2 |  |
 | [ADR-0028](../adr/0028-lesende-ha-knx-zugriffe-und-verknuepfungsgraph.md) | Akzeptiert, ergänzt ADR-0025 | L2 |  |
+| [ADR-0029](../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md) | Vorgeschlagen, ergänzt ADR-0028 | L2, L3, K1 |  |

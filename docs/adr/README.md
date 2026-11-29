@@ -48,3 +48,4 @@ Menschen und für KI-Agenten, die sonst bewusste Entscheidungen „wegrefaktorie
 | [0026](0026-unifi-port-vlans-netzaufloesung.md) | Port-VLANs im UniFi-Scan über Netz-IDs aus `networkconf` auflösen | Akzeptiert, ergänzt ADR-0025 |
 | [0027](0027-unifi-geraete-uplink-und-gateway-ports.md) | UniFi-Geräte-Uplinks und Gateway-Ports aus `stat/device` lesen | Akzeptiert, ergänzt ADR-0025 und ADR-0026 |
 | [0028](0028-lesende-ha-knx-zugriffe-und-verknuepfungsgraph.md) | Lesende HA-/KNX-Zugriffe und Verknüpfungsgraph beim Scan | Akzeptiert, ergänzt ADR-0025 |
+| [0029](0029-knx-verknuepfungen-fuer-den-assistenten.md) | KNX-Verknüpfungen für den Assistenten (`explain_links`) und Live-Telegramme | Vorgeschlagen, ergänzt ADR-0028 |

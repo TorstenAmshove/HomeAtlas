@@ -37,6 +37,7 @@
 | `list_containers` | – | Docker-Container des Servers: Image, Status, Ports, Volumes |
 | `list_switches` | – | schaltbare Home-Assistant-Entities (`switch`/`light` und Rollos) mit IDs für `set_switch` |
 | `set_switch` | **`kind`** (`ha`), `accountId`, `entityId`, `on`, `action` | Ein/Aus schalten, sofort und ohne Rückfrage. **Einzige schreibende Aktion.** Nicht für Schlösser, Tore, Fenster, Heizung, Alarmanlage |
+| `explain_links` | **`query`**, `nodeId`, `depth`, `include_telegrams`, `accountId` | KNX/HA-Verknüpfungen aus dem gespeicherten Graphen: wer schaltet eine Entität (sichere Sender, „kann senden“, Automationen mit Auslösern, Skripte, Szenen, Dashboards), wohin geht der Status; mehrdeutig → Kandidatenliste; optional live die letzten Telegramme (nie gespeichert). Nur lesend; Logikfunktion und ETS-Parameter unbekannt (ADR-0029) |
 | `internet_check` | – | Internet in drei Schichten prüfen: Erreichbarkeit, Namensauflösung, Webseiten |
 | `ping_host` | **`host`**, `count` | Erreichbarkeit und Stabilität |
 | `check_port` | **`host`**, **`port`** | ist ein Dienst-Port erreichbar |
