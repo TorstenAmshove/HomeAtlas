@@ -377,13 +377,17 @@ Quelle: `backend/app/routes/systems.py::probe_system`, `backend/app/pipeline.py:
 Das System MUSS die lesenden Probe-Module strikt vom einzigen schreibenden Modul (`switch_admin.py`,
 Home-Assistant-Schalten; ADR-0023) trennen: kein Probe-Modul nutzt Schreibfunktionen, und das LLM erreicht
 keine Schreibfunktion über die Probes (ADR 0012). **[Muss]** Einzige Nicht-GET-Verbindung zu Home Assistant ist ein WebSocket, der nur
-`trace/list` und `trace/get` sendet (exakter Vergleich gegen eine feste Liste, sonst `ValueError`).
+`trace/list`, `trace/get`, `system_log/list` und (ADR-0028) die lesenden Befehle `knx/get_knx_project`, `knx/get_base_data`,
+`knx/get_entities_by_group`, `knx/get_entity_config`, `knx/query_telegrams`, `config/entity_registry/list`, `lovelace/dashboards/list`,
+`lovelace/config` und `blueprint/substitute` sendet (exakter Vergleich gegen eine feste Liste, sonst `ValueError`; bei mehreren Befehlen
+über eine Verbindung werden vor dem Öffnen alle geprüft). Das Limit von 60 Automationen (`_HA_AUTOMATION_LIMIT`) gilt nur noch für den Textfakt „Automationen“;
+der Verknüpfungsgraph liest alle ([knx-verknuepfungen](../knx-verknuepfungen/spec.md)).
 
 #### Szenario: Kein Schreibpfad
 - **WENN** ein LLM-Werkzeug oder der Scan eine Probe auslöst
 - **DANN** kann dabei kein Befehl außerhalb der festen Leselisten an ein Gerät gehen
 
-Quelle: `backend/app/probe_auth.py:1`, `docs/adr/0012-lesender-websocket-fuer-ha-traces.md`, Test: `backend/tests/test_probe_auth_ha_ws.py::test_disallowed_type_rejected`
+Quelle: `backend/app/probe_auth.py:1`, `docs/adr/0012-lesender-websocket-fuer-ha-traces.md`, `docs/adr/0028-lesende-ha-knx-zugriffe-und-verknuepfungsgraph.md`, Test: `backend/tests/test_probe_auth_ha_ws.py::test_disallowed_type_rejected`, `backend/tests/test_probe_auth_ha_ws.py::test_allowlist_is_exactly_the_documented_set`, `backend/tests/test_probe_auth_ha_ws.py::test_write_types_rejected`
 
 ## Daten
 

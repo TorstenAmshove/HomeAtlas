@@ -805,7 +805,14 @@ async def ha_error_log(url: str, account: dict) -> dict:
 # every message type except the two below (exact match), so no setting, parameter or tool can
 # make it send a command that changes anything.
 
-_HA_WS_ALLOWED_TYPES = frozenset({"trace/list", "trace/get", "system_log/list"})
+_HA_WS_ALLOWED_TYPES = frozenset({
+    "trace/list", "trace/get", "system_log/list",
+    # ADR-0028: KNX links graph. All read-only; `knx/query_telegrams` is allowed here but not
+    # called before #274 (telegrams are never stored).
+    "knx/get_knx_project", "knx/get_base_data", "knx/get_entities_by_group", "knx/get_entity_config",
+    "knx/query_telegrams", "config/entity_registry/list", "lovelace/dashboards/list", "lovelace/config",
+    "blueprint/substitute",
+})
 _HA_WS_TIMEOUT = 10.0
 _HA_WS_MAX_SIZE = 4 * 1024 * 1024
 _HA_TRACE_RUNS = 10
@@ -821,11 +828,19 @@ def _ha_ws_url(base_url: str) -> str:
     return f"{base}/api/websocket"
 
 
-async def _ha_ws_call(url: str, account: dict, msg_type: str, payload: dict) -> dict:
-    """One authenticated WebSocket command (`trace/list`, `trace/get`, `system_log/list` only). Raises ValueError for
-    any other type (a programming error); every runtime failure comes back as {ok: False, error}."""
-    if not isinstance(msg_type, str) or msg_type not in _HA_WS_ALLOWED_TYPES:
-        raise ValueError(f"WebSocket-Befehl nicht erlaubt: {msg_type!r}")
+async def _ha_ws_calls(url: str, account: dict, commands: list[tuple[str, dict]], *,
+                       timeout: float = _HA_WS_TIMEOUT, max_size: int = _HA_WS_MAX_SIZE) -> dict:
+    """Several authenticated WebSocket commands over ONE connection (allowlisted types only).
+
+    Every type is checked against `_HA_WS_ALLOWED_TYPES` before the connection is opened: one
+    disallowed type raises ValueError (a programming error) and nothing is sent. Runtime failures
+    come back as {ok: False, error}; otherwise {ok: True, results: [...]} with one entry per
+    command, in order: {ok: True, data} or {ok: False, code, error}. A failing command does not
+    affect the others. Event messages are ignored; answers are matched by id.
+    """
+    for msg_type, _payload in commands:
+        if not isinstance(msg_type, str) or msg_type not in _HA_WS_ALLOWED_TYPES:
+            raise ValueError(f"WebSocket-Befehl nicht erlaubt: {msg_type!r}")
     try:
         token, _ = _decode_secret(account)
     except crypto.SecretUnreadable:
@@ -845,9 +860,10 @@ async def _ha_ws_call(url: str, account: dict, msg_type: str, payload: dict) -> 
         ssl_context = ssl.create_default_context()
         ssl_context.check_hostname = False
         ssl_context.verify_mode = ssl.CERT_NONE  # same as the REST clients: self-signed is normal
+    answers: dict[int, dict] = {}
     try:
-        async with asyncio.timeout(_HA_WS_TIMEOUT):
-            async with websockets.connect(_ha_ws_url(base_url), max_size=_HA_WS_MAX_SIZE,
+        async with asyncio.timeout(timeout):
+            async with websockets.connect(_ha_ws_url(base_url), max_size=max_size,
                                           ssl=ssl_context) as ws:
                 first = json.loads(await ws.recv())
                 if first.get("type") != "auth_required":
@@ -856,20 +872,37 @@ async def _ha_ws_call(url: str, account: dict, msg_type: str, payload: dict) -> 
                 reply = json.loads(await ws.recv())
                 if reply.get("type") != "auth_ok":
                     return {"ok": False, "error": "Home Assistant hat das Zugriffstoken abgelehnt."}
-                await ws.send(json.dumps({"id": 1, "type": msg_type, **payload}))
-                while True:
+                for index, (msg_type, payload) in enumerate(commands, start=1):
+                    await ws.send(json.dumps({"id": index, "type": msg_type, **payload}))
+                while len(answers) < len(commands):
                     answer = json.loads(await ws.recv())
-                    if answer.get("id") == 1 and answer.get("type") == "result":
-                        break
+                    if (answer.get("type") == "result" and isinstance(answer.get("id"), int)
+                            and 1 <= answer["id"] <= len(commands)):
+                        answers[answer["id"]] = answer
     except TimeoutError:
         return {"ok": False, "error": "Home Assistant (WebSocket) antwortet nicht rechtzeitig."}
     except (OSError, ValueError, websockets.WebSocketException) as exc:
         return {"ok": False, "error": _safe(f"Home Assistant (WebSocket) nicht erreichbar: {exc}")}
-    if not answer.get("success"):
+    results: list[dict] = []
+    for index in range(1, len(commands) + 1):
+        answer = answers[index]
+        if answer.get("success"):
+            results.append({"ok": True, "data": answer.get("result")})
+            continue
         err = answer.get("error") if isinstance(answer.get("error"), dict) else {}
-        return {"ok": False, "error": _safe(f"Home Assistant lehnt die Abfrage ab: "
-                                            f"{err.get('message') or 'unbekannter Fehler'}")}
-    return {"ok": True, "data": answer.get("result")}
+        results.append({"ok": False, "code": str(err.get("code") or ""),
+                        "error": _safe(f"Home Assistant lehnt die Abfrage ab: "
+                                       f"{err.get('message') or 'unbekannter Fehler'}")})
+    return {"ok": True, "results": results}
+
+
+async def _ha_ws_call(url: str, account: dict, msg_type: str, payload: dict) -> dict:
+    """One authenticated WebSocket command; thin wrapper over `_ha_ws_calls`. Raises ValueError for
+    any type outside the allowlist; every runtime failure comes back as {ok: False, error[, code]}."""
+    outcome = await _ha_ws_calls(url, account, [(msg_type, payload)])
+    if not outcome["ok"]:
+        return outcome
+    return outcome["results"][0]
 
 
 def _cut(value: object, limit: int) -> tuple[str, bool]:
@@ -924,6 +957,240 @@ async def ha_traces(url: str, account: dict, entity_id: str, run_id: str = "") -
 
 _TR064_PORT = 49000
 _STRIP_NS = re.compile(r"\{[^}]*\}")
+
+
+# --- KNX links graph: raw sources (ADR-0028) ----------------------------------------------------------
+# Reads everything `knx_graph.build_graph` needs and nothing else; storage and interpretation are
+# not this module's job. Scan-time only, deliberately NOT routed through `probe_homeassistant`
+# (no 60-automation limit, no bounded text facts, no error events).
+
+_KNX_WS_TIMEOUT = 60.0
+_KNX_WS_MAX_SIZE = 16 * 1024 * 1024  # the parsed ETS project is ~800 KB; leave plenty of room
+_KNX_REST_BUDGET = 120.0
+_KNX_REST_CONCURRENCY = 8
+_KNX_CONFIG_ID = re.compile(r"^[A-Za-z0-9_\-]+$")
+_KNX_OBJECT_ID = re.compile(r"^[a-z0-9_]+$")
+_KNX_REST_CONFIG_PATHS = {"automation": "/api/config/automation/config/",
+                          "script": "/api/config/script/config/",
+                          "scene": "/api/config/scene/config/"}
+
+
+def _knx_project_from(data: object) -> dict | None:
+    """The project comes either directly or wrapped as `{project_loaded, knxproject}`."""
+    if not isinstance(data, dict):
+        return None
+    if "project_loaded" in data and not data.get("project_loaded"):
+        return None
+    inner = data.get("knxproject") if isinstance(data.get("knxproject"), dict) else data
+    return inner if inner.get("communication_objects") or inner.get("devices") else None
+
+
+def knx_entity_links(data: object) -> list[dict]:
+    """Normalises `knx/get_entities_by_group` into [{ga, platform, uniqueId, ui}]. Tolerates the two
+    shapes seen in practice: {ga: [entity, ...]} and [{group_address, entities: [...]}]; an entity
+    is a dict (`platform`, `unique_id`, `ui`) or a bare unique_id string."""
+    pairs: list[tuple[str, object]] = []
+    if isinstance(data, dict):
+        for ga, entities in data.items():
+            pairs += [(str(ga), e) for e in (entities if isinstance(entities, list) else [])]
+    elif isinstance(data, list):
+        for row in data:
+            if isinstance(row, dict):
+                ga = str(row.get("group_address") or row.get("address") or "")
+                pairs += [(ga, e) for e in (row.get("entities") if isinstance(row.get("entities"), list) else [])]
+    out: list[dict] = []
+    for ga, entity in pairs:
+        if isinstance(entity, str):
+            entity = {"unique_id": entity}
+        if ga and isinstance(entity, dict) and entity.get("unique_id"):
+            out.append({"ga": ga, "platform": str(entity.get("platform") or ""),
+                        "uniqueId": str(entity["unique_id"]), "ui": bool(entity.get("ui"))})
+    return out
+
+
+async def _knx_rest_configs(url: str, token: str, base_url: str) -> dict:
+    """One client, one identity self-check, one /api/states; then GET-only config reads for every
+    automation/script/scene. Returns {ok, error, warnings, states, items}."""
+    warnings: list[str] = []
+    items: dict[str, list[dict]] = {"automation": [], "script": [], "scene": []}
+    headers = {"Authorization": f"Bearer {token}"}
+    try:
+        async with httpx.AsyncClient(timeout=_HA_TIMEOUT, verify=False, headers=headers) as client:
+            error = await _ha_self_check(client, base_url)
+            if error:
+                return {"ok": False, "error": error}
+            response = await client.get(f"{base_url}/api/states")
+            if response.status_code in (401, 403):
+                return {"ok": False, "error": "Home Assistant hat das Zugriffstoken abgelehnt "
+                                              f"(HTTP {response.status_code}) beim Abruf der Zustände."}
+            response.raise_for_status()
+            states = response.json()
+            if not isinstance(states, list):
+                return {"ok": False, "error": "Unerwartete Antwort von /api/states (keine Liste)."}
+            states = [s for s in states if isinstance(s, dict) and isinstance(s.get("entity_id"), str)]
+
+            gate = asyncio.Semaphore(_KNX_REST_CONCURRENCY)
+
+            async def read_one(domain: str, state: dict) -> None:
+                attrs = state.get("attributes") if isinstance(state.get("attributes"), dict) else {}
+                entity_id = state["entity_id"]
+                if domain == "script":
+                    config_id = entity_id.split(".", 1)[1]
+                    valid = bool(_KNX_OBJECT_ID.match(config_id))
+                else:
+                    config_id = attrs.get("id")
+                    valid = isinstance(config_id, str) and bool(_KNX_CONFIG_ID.match(config_id))
+                if not valid:
+                    return  # YAML without id, or an id that must never end up in a path
+                async with gate:
+                    try:
+                        got = await client.get(f"{base_url}{_KNX_REST_CONFIG_PATHS[domain]}{config_id}")
+                        config = got.json() if got.status_code == 200 else None
+                    except (httpx.HTTPError, ValueError):
+                        config = None
+                if isinstance(config, dict):
+                    items[domain].append({
+                        "entityId": entity_id, "name": attrs.get("friendly_name") or entity_id,
+                        "enabled": state.get("state") != "off", "mode": attrs.get("mode") or "",
+                        "config": config,
+                    })
+
+            jobs = [read_one(state["entity_id"].split(".", 1)[0], state) for state in states
+                    if state["entity_id"].split(".", 1)[0] in _KNX_REST_CONFIG_PATHS]
+            try:
+                async with asyncio.timeout(_KNX_REST_BUDGET):
+                    await asyncio.gather(*jobs)
+            except TimeoutError:
+                warnings.append("KNX-Verknüpfungen: Lesen der Automationen/Skripte/Szenen nach "
+                                f"{int(_KNX_REST_BUDGET)} s abgebrochen (Teilergebnis).")
+    except (httpx.HTTPError, ValueError) as exc:
+        return {"ok": False, "error": f"Home Assistant unter {base_url} nicht erreichbar: {exc}"}
+    return {"ok": True, "warnings": warnings, "states": states, "items": items}
+
+
+async def ha_read_knx_sources(url: str, account: dict) -> dict:
+    """Reads the raw data for the KNX links graph from Home Assistant. Never raises.
+
+    Returns {ok, available, error, warnings, sources}. `available=False` with `ok=True` is the quiet
+    case (no KNX integration / no ETS project uploaded) and is not an error; anything else that goes
+    wrong (HA unreachable, token rejected, timeout) is `ok=False` with `error`.
+    """
+    try:
+        token, _ = _decode_secret(account)
+    except crypto.SecretUnreadable:
+        return {"ok": False, "available": False, "error": _UNREADABLE_ERROR, "warnings": [], "sources": {}}
+    base_url = (url or "").rstrip("/")
+    if not base_url:
+        return {"ok": False, "available": False, "error": "Keine Adresse für Home Assistant hinterlegt.",
+                "warnings": [], "sources": {}}
+    if not token:
+        return {"ok": False, "available": False, "error": "Kein Zugriffstoken hinterlegt.",
+                "warnings": [], "sources": {}}
+
+    def fail(message: str) -> dict:
+        return {"ok": False, "available": False, "error": ha_redact(message.replace(token, _HA_REDACTED)),
+                "warnings": [], "sources": {}}
+
+    quiet = {"ok": True, "available": False, "error": "", "warnings": [], "sources": {}}
+    warnings: list[str] = []
+    ws_kwargs = {"timeout": _KNX_WS_TIMEOUT, "max_size": _KNX_WS_MAX_SIZE}
+
+    # Round 1 -- cheapest first: without the KNX integration or a project nothing else is read.
+    first = await _ha_ws_calls(url, account, [
+        ("knx/get_base_data", {}), ("knx/get_knx_project", {}), ("knx/get_entities_by_group", {}),
+        ("config/entity_registry/list", {}), ("lovelace/dashboards/list", {}),
+    ], **ws_kwargs)
+    if not first["ok"]:
+        return fail(first["error"])
+    base, project_raw, by_group, registry, dashboards = first["results"]
+    if not base["ok"]:
+        return quiet if base.get("code") == "unknown_command" else fail(base["error"])
+    if not project_raw["ok"]:
+        return quiet if project_raw.get("code") == "unknown_command" else fail(project_raw["error"])
+    project = _knx_project_from(project_raw["data"])
+    if project is None:
+        return quiet
+    if not registry["ok"]:
+        return fail(registry["error"])
+    for label, result in (("Gruppenadressen → Entitäten", by_group), ("Dashboards", dashboards)):
+        if not result["ok"]:
+            warnings.append(f"KNX-Verknüpfungen: {label} nicht lesbar ({result['error']})")
+
+    rest = await _knx_rest_configs(url, token, base_url)
+    if not rest["ok"]:
+        return fail(rest["error"])
+    warnings += rest["warnings"]
+
+    # Round 2 -- everything that depends on round 1 / the REST reads.
+    registry_rows = registry["data"] if isinstance(registry["data"], list) else []
+    links = knx_entity_links(by_group["data"] if by_group["ok"] else None)
+    ui_unique_ids = {link["uniqueId"] for link in links if link["ui"]}
+    ui_entities = sorted({
+        str(row.get("entity_id")) for row in registry_rows if isinstance(row, dict)
+        and row.get("platform") == "knx" and row.get("entity_id") and row.get("unique_id") in ui_unique_ids
+    })
+    dashboard_paths: list[str | None] = [None]
+    for row in (dashboards["data"] if dashboards["ok"] and isinstance(dashboards["data"], list) else []):
+        if isinstance(row, dict) and isinstance(row.get("url_path"), str) and row["url_path"]:
+            dashboard_paths.append(row["url_path"])
+    blueprint_jobs: list[tuple[str, dict, dict]] = []
+    for domain in ("automation", "script"):
+        for item in rest["items"][domain]:
+            use = item["config"].get("use_blueprint")
+            if isinstance(use, dict) and isinstance(use.get("path"), str):
+                blueprint_jobs.append((domain, item, use))
+    commands: list[tuple[str, dict]] = (
+        [("knx/get_entity_config", {"entity_id": e}) for e in ui_entities]
+        + [("lovelace/config", {"url_path": p} if p else {}) for p in dashboard_paths]
+        + [("blueprint/substitute", {"domain": d, "path": u["path"],
+                                      "input": u.get("input") if isinstance(u.get("input"), dict) else {}})
+           for d, _item, u in blueprint_jobs])
+    entity_configs: dict[str, object] = {}
+    dashboard_configs: dict[str, object] = {}
+    if commands:
+        second = await _ha_ws_calls(url, account, commands, **ws_kwargs)
+        if not second["ok"]:
+            warnings.append(f"KNX-Verknüpfungen: Entitäts-, Dashboard- und Blueprint-Details nicht lesbar "
+                            f"({second['error']})")
+        else:
+            results = iter(second["results"])
+            for entity_id in ui_entities:
+                result = next(results)
+                if result["ok"]:
+                    entity_configs[entity_id] = result["data"]
+            for path in dashboard_paths:
+                result = next(results)
+                if result["ok"] and isinstance(result["data"], dict):
+                    dashboard_configs[path or ""] = result["data"]  # YAML/strategy ones fail -> skipped
+            fallbacks = 0
+            for _domain, item, _use in blueprint_jobs:
+                result = next(results)
+                data = result.get("data") if result["ok"] else None
+                if isinstance(data, dict) and isinstance(data.get("substituted_config"), dict):
+                    item["config"] = {**item["config"], **data["substituted_config"]}
+                    item["config"].pop("use_blueprint", None)
+                else:
+                    item["blueprintFallback"] = True
+                    fallbacks += 1
+            if fallbacks:
+                warnings.append(f"KNX-Verknüpfungen: {fallbacks} Blueprint(s) nicht auflösbar, "
+                                "Entitäten aus den Eingaben übernommen")
+
+    names = {s["entity_id"]: (s.get("attributes") or {}).get("friendly_name") or ""
+             for s in rest["states"] if isinstance(s.get("attributes"), dict)}
+    members = {s["entity_id"]: list((s.get("attributes") or {}).get("entity_id") or [])
+               for s in rest["states"]
+               if isinstance(s.get("attributes"), dict)
+               and isinstance((s["attributes"]).get("entity_id"), list)
+               and s["entity_id"].split(".", 1)[0] not in ("automation", "script")}
+    return {"ok": True, "available": True, "error": "", "warnings": warnings, "sources": {
+        "base": base["data"], "project": project,
+        "entitiesByGroup": by_group["data"] if by_group["ok"] else None,
+        "entityRegistry": registry_rows, "entityConfigs": entity_configs,
+        "dashboards": dashboard_configs, "names": names, "members": members,
+        "automations": rest["items"]["automation"], "scripts": rest["items"]["script"],
+        "scenes": rest["items"]["scene"],
+    }}
 
 
 def _xml_text(root: ElementTree.Element, tag: str) -> str:

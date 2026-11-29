@@ -5,7 +5,7 @@
 
 Lücken: **0**
 
-## Routen (75)
+## Routen (77)
 
 | Eintrag | Spec |
 |---|---|
@@ -43,6 +43,8 @@ Lücken: **0**
 | `GET /api/docs/{slug}/versions/{version_id}` | [dokumentation](capabilities/dokumentation/spec.md) |
 | `POST /api/docs/{slug}/versions/{version_id}/restore` | [dokumentation](capabilities/dokumentation/spec.md) |
 | `GET /api/health` | [auth-und-rollen](capabilities/auth-und-rollen/spec.md), [setup-wizard](capabilities/setup-wizard/spec.md) |
+| `GET /api/knx/graph` | [knx-verknuepfungen](capabilities/knx-verknuepfungen/spec.md) |
+| `GET /api/knx/graph/versions` | [knx-verknuepfungen](capabilities/knx-verknuepfungen/spec.md) |
 | `MOUNT /api/mcp` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md) |
 | `GET /api/monitor` | [inventar](capabilities/inventar/spec.md), [monitoring](capabilities/monitoring/spec.md) |
 | `POST /api/monitor/run` | [inventar](capabilities/inventar/spec.md), [monitoring](capabilities/monitoring/spec.md) |
@@ -85,7 +87,7 @@ Lücken: **0**
 | `POST /api/users/{user_id}/mfa/reset` | [auth-und-rollen](capabilities/auth-und-rollen/spec.md) |
 | `GET /api/version` | [einstellungen-und-llm-provider](capabilities/einstellungen-und-llm-provider/spec.md) |
 
-## Tabellen (20)
+## Tabellen (21)
 
 | Eintrag | Spec |
 |---|---|
@@ -101,6 +103,7 @@ Lücken: **0**
 | `duplicateDismissals` | [inventar](capabilities/inventar/spec.md) |
 | `exposureFacts` | [erreichbarkeit](capabilities/erreichbarkeit/spec.md) |
 | `firewallFacts` | [firewall](capabilities/firewall/spec.md) |
+| `knxGraphVersions` | [knx-verknuepfungen](capabilities/knx-verknuepfungen/spec.md) |
 | `monitorEvents` | [inventar](capabilities/inventar/spec.md), [monitoring](capabilities/monitoring/spec.md) |
 | `networkResources` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [credentialed-probing](capabilities/credentialed-probing/spec.md), [discovery-und-scan](capabilities/discovery-und-scan/spec.md), [dokumentation](capabilities/dokumentation/spec.md), [netzwerkressourcen-vlans](capabilities/netzwerkressourcen-vlans/spec.md), [topologie](capabilities/topologie/spec.md), [zugangsdaten](capabilities/zugangsdaten/spec.md) |
 | `scans` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [dashboard](capabilities/dashboard/spec.md), [discovery-und-scan](capabilities/discovery-und-scan/spec.md), [dokumentation](capabilities/dokumentation/spec.md), [klassifikation-llm](capabilities/klassifikation-llm/spec.md), [netzwerkressourcen-vlans](capabilities/netzwerkressourcen-vlans/spec.md), [topologie](capabilities/topologie/spec.md) |
@@ -155,7 +158,7 @@ Lücken: **0**
 | `DocsPage` | [dokumentation](capabilities/dokumentation/spec.md) |
 | `SettingsPage` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [auth-und-rollen](capabilities/auth-und-rollen/spec.md), [diagnose](capabilities/diagnose/spec.md), [discovery-und-scan](capabilities/discovery-und-scan/spec.md), [einstellungen-und-llm-provider](capabilities/einstellungen-und-llm-provider/spec.md), [firewall](capabilities/firewall/spec.md), [monitoring](capabilities/monitoring/spec.md), [netzwerkressourcen-vlans](capabilities/netzwerkressourcen-vlans/spec.md) |
 
-## ADRs in der Constitution (27)
+## ADRs in der Constitution (28)
 
 Quelle links sind die Dateien in `docs/adr/`, rechts die Regeln in [constitution.md](constitution.md),
 die auf das ADR verlinken.
@@ -189,3 +192,4 @@ die auf das ADR verlinken.
 | [ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md) | Akzeptiert, ersetzt ADR-0023 | P1, L1, L2, L4, L5, L6, L8, L9, K1, K2, K3 |  |
 | [ADR-0026](../adr/0026-unifi-port-vlans-netzaufloesung.md) | Akzeptiert, ergänzt ADR-0025 | L2 |  |
 | [ADR-0027](../adr/0027-unifi-geraete-uplink-und-gateway-ports.md) | Akzeptiert, ergänzt ADR-0025 und ADR-0026 | L2 |  |
+| [ADR-0028](../adr/0028-lesende-ha-knx-zugriffe-und-verknuepfungsgraph.md) | Akzeptiert, ergänzt ADR-0025 | L2 |  |

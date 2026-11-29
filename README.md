@@ -262,7 +262,7 @@ Mensch in der App.
 
 **Home Assistant live lesen.** Der Assistent kann Zustände, Verlauf, Logbuch und Fehlerlog von
 Home Assistant live abfragen, dazu Automations-Traces (Auslöser und Ablauf; per WebSocket, nur die
-Befehle `trace/list`, `trace/get` und als Rückfall für das Fehlerlog `system_log/list`). Sonst nur lesende GET-Aufrufe, höchstens 7 Tage und eine
+Befehle `trace/list`, `trace/get` und als Rückfall für das Fehlerlog `system_log/list`; der Scan liest zusätzlich für den KNX-Verknüpfungsgraphen die lesenden Befehle `knx/get_knx_project`, `knx/get_base_data`, `knx/get_entities_by_group`, `knx/get_entity_config`, `knx/query_telegrams`, `config/entity_registry/list`, `lovelace/dashboards/list`, `lovelace/config` und `blueprint/substitute`, ADR-0028). Sonst nur lesende GET-Aufrufe, höchstens 7 Tage und eine
 feste Zahl an Einträgen. Texte werden vor der Ausgabe von Tokens, Passwörtern und Zugangs-URLs bereinigt; das
 Zugriffstoken bleibt auf dem Server. Der Home-Assistant-Zugang braucht den Haken „Zum Auslesen
 verwenden“ (gilt auch für `list_switches` und `set_switch`; ohne Haken meldet der Assistent das und fasst den

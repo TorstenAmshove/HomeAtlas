@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from . import (
     fritz_wan,
     classify, cloudflare_probe, crypto, db, diagnostics, discovery, docker_probe, docs,
-    exposure_files, firewall_nft, firewall_unifi, oui, probe_auth, proxmox_probe, public_dns, traefik_probe,
+    exposure_files, firewall_nft, firewall_unifi, knx_graph, oui, probe_auth, proxmox_probe, public_dns, traefik_probe,
     unifi_classic_probe, unifi_probe,
 )
 
@@ -185,6 +185,41 @@ async def _probe_with_credentials(log) -> tuple[int, list[str], dict[str, str]]:
     if used_fallback:
         log(f"Standard-Zugang bei {used_fallback} Gerät(en) ohne eigenen Zugang versucht")
     return probed, warnings, learned_arp
+
+
+async def _read_knx_graph(log) -> list[str]:
+    """Builds and stores the KNX links graph (ADR-0028) from the first released Home Assistant
+    account that has the KNX integration and an uploaded ETS project. Returns scan warnings.
+
+    Quiet by design: no HA account, no KNX integration or no project is just a log line; a real
+    read failure is a scan warning only -- never a device error event, and the newest stored
+    version stays untouched. Never raises.
+    """
+    warnings: list[str] = []
+    try:
+        accounts = [a for a in db.list_accounts(None)
+                    if a.get("category") == "homeassistant" and a.get("allowProbe")]
+        for account in accounts:
+            system = db.get_system(account.get("systemId") or "") or {}
+            label = account.get("label") or account["id"]
+            result = await probe_auth.ha_read_knx_sources(account.get("url") or system.get("url") or "", account)
+            if not result["ok"]:
+                warnings.append(f"KNX-Verknüpfungen ({label}): {result['error']}")
+                continue
+            warnings += result.get("warnings") or []
+            if not result["available"]:
+                continue  # no KNX integration / no project: try the next account
+            graph = knx_graph.build_graph(result["sources"])
+            saved = db.save_graph_if_changed(graph, account["id"])
+            log(f"KNX-Verknüpfungen: {len(graph['nodes'])} Knoten, {len(graph['edges'])} Kanten, "
+                + ("neue Version" if saved["changed"] else "unverändert"))
+            return warnings
+        log("KNX-Verknüpfungen: kein Home-Assistant-Zugang mit KNX-Projekt, übersprungen")
+    except crypto.SecretUnreadable:
+        warnings.append("KNX-Verknüpfungen: Secret nicht lesbar – übersprungen")
+    except Exception as exc:  # noqa: BLE001 -- an optional feature must never fail the scan
+        warnings.append(f"KNX-Verknüpfungen konnten nicht gelesen werden: {exc}")
+    return warnings
 
 
 async def _learn_devices_from_arp(learned_arp: dict[str, str], log) -> int:
@@ -860,6 +895,10 @@ async def run_full_scan(scan_id: str) -> None:
                 await _learn_devices_from_arp(learned_arp, log)
         else:
             log("Auslesen per Zugangsdaten ist in den Einstellungen abgeschaltet")
+
+        if settings.get("scanUseCredentials", True):
+            progress("KNX-Verknüpfungen lesen", 95, None)
+            warnings += await _read_knx_graph(log)
 
         progress("Dokumentation schreiben", 96, None)
         try:

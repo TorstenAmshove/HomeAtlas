@@ -16,7 +16,7 @@ from typing import Any, Iterator
 
 # Columns stored as JSON text. Kept in one place so `_row` and the writers can't drift apart.
 _JSON_COLUMNS = {"openPorts", "services", "extra", "summary", "toolCalls", "tags", "answers",
-                  "providerRaw", "monitorPorts", "facts", "data"}
+                  "providerRaw", "monitorPorts", "facts", "data", "meta", "graphJson"}
 
 
 def _now() -> str:
@@ -319,6 +319,21 @@ CREATE TABLE IF NOT EXISTS docPageVersions (
     createdAt TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_docversions_slug ON docPageVersions(slug, createdAt DESC);
+
+-- KNX links graph (ADR-0028): one row per *content* version, written only when the normalised
+-- nodes/edges/ETS meta hash differs from the newest version. The graph is one JSON blob -- it is
+-- always read and written as a whole, never queried by node.
+CREATE TABLE IF NOT EXISTS knxGraphVersions (
+    id TEXT PRIMARY KEY,
+    createdAt TEXT NOT NULL,
+    contentHash TEXT NOT NULL,
+    accountId TEXT NOT NULL DEFAULT '',
+    meta TEXT,
+    graphJson TEXT NOT NULL,
+    nodeCount INTEGER NOT NULL DEFAULT 0,
+    edgeCount INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_knxgraph_created ON knxGraphVersions(createdAt DESC);
 
 -- One row per scan-time failure a device was the subject of -- an SSH timeout, a Proxmox auth
 -- error, a monitored device going down, and so on (see pipeline.py/monitor.py's
