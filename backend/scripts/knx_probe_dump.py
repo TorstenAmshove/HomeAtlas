@@ -7,6 +7,7 @@ In the container (the image has no scripts/): `docker cp` it to /app/scripts/ an
 Prints only ids, names, flags and placeholder texts -- no tokens, no raw configurations."""
 import asyncio
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -54,6 +55,16 @@ async def main() -> int:
         print(item["entityId"], "Rückfall (nur Eingaben)" if item.get("blueprintFallback") else "aufgelöst")
     if not blueprints:
         print("keine")
+    print("\n== Zahlen (#280) ==")
+    types = Counter(n["type"] for n in graph["nodes"])
+    print(f"Kanal- und Logikknoten: {types['channel'] + types['logic']} (davon Logik: {types['logic']})")
+    print("Logikbausteine:", sorted(n["id"] for n in graph["nodes"] if n["type"] == "logic"))
+    print(f"Räume: {types['room']}, ETS-Funktionen: {types['ets_function']}")
+    edges = Counter(e["type"] for e in graph["edges"])
+    sends = [e for e in graph["edges"] if e["type"] == "sends"]
+    derived = sum(1 for e in sends if e["attrs"].get("derived"))
+    print(f"effect_in: {edges['effect_in']}, installed_in: {edges['installed_in']}, "
+          f"sends: {len(sends) - derived} sicher + {derived} 'kann senden'")
     print(f"\nKnoten: {len(graph['nodes'])}, Kanten: {len(graph['edges'])}")
     return 0
 
