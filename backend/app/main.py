@@ -85,8 +85,10 @@ async def _secret_unreadable_handler(_request, exc: crypto.SecretUnreadable):
 @app.exception_handler(RequestValidationError)
 async def _validation_error_handler(_request, exc: RequestValidationError):
     """FastAPI's own 422 body, but as ASCII JSON: it echoes the rejected input, and a lone surrogate
-    in there cannot be encoded as UTF-8, which turned the 422 into a 500."""
-    body = json.dumps({"detail": jsonable_encoder(exc.errors())}, allow_nan=False)
+    in there cannot be encoded as UTF-8, which turned the 422 into a 500. A body that isn't declared
+    as JSON is echoed as raw bytes; whatever is not UTF-8 in there becomes U+FFFD, for the same reason."""
+    detail = jsonable_encoder(exc.errors(), custom_encoder={bytes: lambda raw: raw.decode(errors="replace")})
+    body = json.dumps({"detail": detail}, allow_nan=False)
     return Response(body, status_code=422, media_type="application/json")
 
 
