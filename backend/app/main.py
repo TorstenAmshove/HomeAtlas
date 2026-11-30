@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 from contextlib import asynccontextmanager
 
@@ -86,8 +87,12 @@ async def _secret_unreadable_handler(_request, exc: crypto.SecretUnreadable):
 async def _validation_error_handler(_request, exc: RequestValidationError):
     """FastAPI's own 422 body, but as ASCII JSON: it echoes the rejected input, and a lone surrogate
     in there cannot be encoded as UTF-8, which turned the 422 into a 500. A body that isn't declared
-    as JSON is echoed as raw bytes; whatever is not UTF-8 in there becomes U+FFFD, for the same reason."""
-    detail = jsonable_encoder(exc.errors(), custom_encoder={bytes: lambda raw: raw.decode(errors="replace")})
+    as JSON is echoed as raw bytes; whatever is not UTF-8 in there becomes U+FFFD, for the same reason.
+    Python also parses `NaN`, `Infinity` and `1e999`, which JSON cannot express: echoed as strings."""
+    detail = jsonable_encoder(exc.errors(), custom_encoder={
+        bytes: lambda raw: raw.decode(errors="replace"),
+        float: lambda number: number if math.isfinite(number) else str(number),
+    })
     body = json.dumps({"detail": detail}, allow_nan=False)
     return Response(body, status_code=422, media_type="application/json")
 
