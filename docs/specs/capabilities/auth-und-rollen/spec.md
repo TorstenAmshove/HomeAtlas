@@ -101,6 +101,31 @@ in die Einrichtung gezwungen, siehe nächste Requirements); ein mitgeschickter C
 
 Quelle: `backend/app/auth.py:62`, `backend/app/main.py:163`, Test: `frontend/e2e/smoke.spec.ts::login, MFA enrollment, setup and main routes render without errors`
 
+### Requirement: Ungültiges Unicode in Anmelde- und Benutzerdaten
+Ein einzelnes Surrogat (JSON-Escape wie `\ud800` ohne Gegenstück) lässt sich nicht als UTF-8 kodieren.
+In Feldern, die gehasht oder gespeichert werden, MUSS es mit 422 (`string_unicode`) abgelehnt werden,
+bevor die Route etwas prüft oder schreibt: Login (`username`, `password`), Passwortwechsel
+(`currentPassword`, `newPassword`), Benutzer anlegen (`username`, `password`, `displayName`) und ändern
+(`displayName`, `newPassword`). Eine so abgelehnte Anmeldung zählt nicht als Fehlversuch, wird nicht
+protokolliert und bekommt auch bei aktiver Sperre 422 statt 429; die Antwort ist für bekannte und
+unbekannte Benutzer gleich. Gültige Surrogat-Paare (z. B. Emoji) bleiben erlaubt, ein Längenlimit
+entsteht nicht. **[Muss]** `totpCode`, `code` und `role` werden nicht gehasht oder ungeprüft gespeichert;
+dort führt ungültiges Unicode wie jeder andere falsche Wert zu keinem Serverfehler. **[Impl]**
+
+#### Szenario: Login mit einzelnem Surrogat
+- **WENN** `POST /api/auth/login` den Rohtext `{"username": "a\ud800", "password": "b"}` erhält
+- **DANN** 422 für `username`, kein Protokolleintrag, kein gezählter Fehlversuch
+
+#### Szenario: Benutzer ändern mit ungültigem Passwort
+- **WENN** ein ADMIN einen gültigen Anzeigenamen und ein `newPassword` mit einzelnem Surrogat sendet
+- **DANN** 422, auch der Anzeigename bleibt unverändert
+
+Quelle: `backend/app/routes/auth.py` (`_Text`), Tests:
+`backend/tests/test_auth_login.py::test_login_username_with_lone_surrogate_is_422_and_leaves_no_trace`,
+`::test_login_password_with_lone_surrogate_is_422`, `::test_login_username_with_lone_surrogate_is_422_while_ip_is_locked`,
+`::test_login_with_surrogate_pair_still_works`, `::test_password_change_with_lone_surrogate_is_422`,
+`::test_create_user_with_lone_surrogate_is_422`, `::test_update_user_with_lone_surrogate_is_422_and_changes_nothing`
+
 ### Requirement: Schutz gegen Durchprobieren
 Das System MUSS fehlgeschlagene Anmeldungen (falsches Passwort, falscher oder bereits benutzter
 TOTP-Code) zählen und weitere Versuche mit HTTP 429 und `Retry-After` ablehnen, solange in den

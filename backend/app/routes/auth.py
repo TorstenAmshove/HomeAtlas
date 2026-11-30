@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import secrets as _secrets
 import sqlite3
+from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
+from pydantic_core import PydanticKnownError
 
 from .. import auth, crypto, db, security
 from ..deps import _client, _cookie_secure, current_user, require_admin, session_user
@@ -15,9 +17,23 @@ from ..deps import _client, _cookie_secure, current_user, require_admin, session
 router = APIRouter()
 
 
+def _encodable(value: str) -> str:
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        raise PydanticKnownError("string_unicode") from None
+    return value
+
+
+# For text that gets hashed or stored. Pydantic lets a lone surrogate (JSON "\ud800") through a plain
+# `str`, and PBKDF2/SQLite then fail on it with a 500. Same error as for a constrained string, but
+# without any length limit (see PasswordBody).
+_Text = Annotated[str, AfterValidator(_encodable)]
+
+
 class LoginBody(BaseModel):
-    username: str
-    password: str
+    username: _Text
+    password: _Text
     totpCode: str = ""
 
 
@@ -85,10 +101,10 @@ async def me(user: dict = Depends(session_user)) -> dict:
 
 
 class PasswordBody(BaseModel):
-    currentPassword: str
+    currentPassword: _Text
     # No length constraint here on purpose: `security.check_password` owns the policy and returns a
     # sentence the user can act on. A pydantic `min_length` would short-circuit that with a raw 422.
-    newPassword: str
+    newPassword: _Text
 
 
 @router.post("/api/auth/password")
@@ -163,9 +179,9 @@ async def list_users(_: dict = Depends(require_admin)) -> dict:
 
 class UserBody(BaseModel):
     username: str = Field(min_length=1)
-    password: str  # policy enforced in the route, see PasswordBody
+    password: _Text  # policy enforced in the route, see PasswordBody
     role: str = auth.ROLE_MEMBER
-    displayName: str = ""
+    displayName: _Text = ""
 
 
 def _checked_role(role: str) -> str:
@@ -199,9 +215,9 @@ async def create_user(body: UserBody, request: Request, admin: dict = Depends(re
 
 
 class UserPatchBody(BaseModel):
-    displayName: str | None = None
+    displayName: _Text | None = None
     role: str | None = None
-    newPassword: str | None = None
+    newPassword: _Text | None = None
 
 
 @router.patch("/api/users/{user_id}")
