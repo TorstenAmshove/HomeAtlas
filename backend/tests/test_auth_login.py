@@ -1,6 +1,7 @@
 """Login, second factor and roles (#45). Until now the auth path had no backend
 tests at all; these cover the rules the spec marks [Muss]: mandatory TOTP, server-side role checks,
 brute-force throttling and single-use TOTP codes."""
+import json
 import time
 
 import pytest
@@ -310,3 +311,77 @@ def test_throttle_ignores_spoofed_header_from_foreign_peer(env):
         client.post("/api/auth/login", json={"username": "anna", "password": "falsch"},
                     headers={"X-Real-IP": f"10.9.9.{i}"})
     assert security.login_throttle.retry_after("anna", "192.168.1.9") > 0
+
+
+# --- invalid Unicode -------------------------------------------------------------------------
+# A lone surrogate is legal as a JSON escape but cannot be encoded as UTF-8, so it must be rejected
+# before it reaches PBKDF2 or SQLite. `json.dumps` writes it as the six ASCII characters "\ud800".
+
+LONE = "\ud800"
+
+
+def _send(client: TestClient, method: str, url: str, body: dict):
+    return client.request(method, url, content=json.dumps(body),
+                          headers={"content-type": "application/json", "X-Real-IP": "10.0.0.5"})
+
+
+def _assert_rejected(resp, field: str) -> None:
+    assert resp.status_code == 422
+    assert [(e["type"], e["loc"]) for e in resp.json()["detail"]] == [("string_unicode", ["body", field])]
+
+
+@pytest.mark.parametrize("username", ["anna", "niemand"])
+def test_login_password_with_lone_surrogate_is_422(env, username):
+    _user("anna")
+    _assert_rejected(_send(_proxied(), "POST", "/api/auth/login",
+                           {"username": username, "password": PASSWORD + LONE}), "password")
+
+
+def test_login_username_with_lone_surrogate_is_422_and_leaves_no_trace(env):
+    _assert_rejected(_send(_proxied(), "POST", "/api/auth/login",
+                           {"username": "a" + LONE, "password": "b"}), "username")
+    assert security.login_throttle._failures == {}
+    assert db.list_access_log() == []
+
+
+def test_login_username_with_lone_surrogate_is_422_while_ip_is_locked(env):
+    for i in range(20):
+        security.login_throttle.record_failure(f"name{i}", "10.0.0.5")
+    _assert_rejected(_send(_proxied(), "POST", "/api/auth/login",
+                           {"username": "a" + LONE, "password": "b"}), "username")
+
+
+def test_login_with_surrogate_pair_still_works(env):
+    """A pair is one valid character (here an emoji), not invalid Unicode."""
+    password = PASSWORD + "\U0001f600"
+    db.create_user("emil", auth.hash_password(password, "salt"), "salt", auth.ROLE_MEMBER)
+    body = {"username": "emil", "password": password}
+    assert "\\ud83d\\ude00" in json.dumps(body)
+    assert _send(_proxied(), "POST", "/api/auth/login", body).status_code == 200
+
+
+@pytest.mark.parametrize("field", ["currentPassword", "newPassword"])
+def test_password_change_with_lone_surrogate_is_422(env, field):
+    uid, _ = _user("anna")
+    body = {"currentPassword": PASSWORD, "newPassword": "Neues-Passwort-2024", field: PASSWORD + LONE}
+    _assert_rejected(_send(_client_with(auth.create_session(uid)), "POST", "/api/auth/password", body), field)
+    assert auth.verify_password(uid, PASSWORD)
+
+
+@pytest.mark.parametrize("field", ["password", "displayName"])
+def test_create_user_with_lone_surrogate_is_422(env, field):
+    admin_id, _ = _user("anna")
+    body = {"username": "carl", "password": PASSWORD, field: PASSWORD + LONE}
+    _assert_rejected(_send(_client_with(auth.create_session(admin_id)), "POST", "/api/users", body), field)
+    assert not db.username_taken("carl")
+
+
+@pytest.mark.parametrize("field", ["newPassword", "displayName"])
+def test_update_user_with_lone_surrogate_is_422_and_changes_nothing(env, field):
+    admin_id, _ = _user("anna")
+    target_id, _ = _user("bert", role=auth.ROLE_MEMBER)
+    before = db.get_user_raw(target_id)
+    body = {"displayName": "Neuer Name", "newPassword": "Neues-Kennwort-2024", field: PASSWORD + LONE}
+    _assert_rejected(_send(_client_with(auth.create_session(admin_id)), "PATCH",
+                           f"/api/users/{target_id}", body), field)
+    assert db.get_user_raw(target_id) == before
