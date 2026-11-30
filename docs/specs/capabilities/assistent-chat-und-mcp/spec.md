@@ -498,8 +498,12 @@ KO reicht nicht, denn es sagt nichts über die Richtung: Die Zentral-GA schaltet
 Zentral-GA schaltet. Empfänger, die auch senden dürfen (z. B. ein Taster, der den Status mithört), zählen dabei nicht, ebenso Kanten,
 die solche KOs mit anderen zusammenfassen. Andere KOs desselben Kanals (Sperr-, Farbtemperaturobjekt) begründen keine Zusatz-GA; fehlt
 `viaKo` an der Kante, gibt es keine. Sender auf einer Zusatz-GA stehen im selben Abschnitt (`sicher`/`kannSenden`) mit `ueber` „Zusatz-GA
-<Adresse> am Kanal „…““. Ein Sender, der direkt auf der Entitäts-GA und zusätzlich auf einer Zusatz-GA sendet, erscheint einmal ohne
-`ueber`. Der `hinweis` erklärt „Zusatz-GA“ genau dann, wenn es welche gibt. Die Aktorbox selbst zählt nicht als Sender ihrer Zusatz-GA.
+<Adresse> am Kanal „…“: sendet darauf, erreicht damit auch das Ziel“. Sender auf dem Eingang eines Logikbausteins tragen „Logik <Name>:
+sendet nur auf deren Eingang, schaltet das Ziel nicht direkt“. Richtung und Wirkung stehen so direkt am Eintrag, weil das Modell sie aus
+dem `hinweis` allein verwechselt hat (live auf #284). Ein Sender, der direkt auf der Entitäts-GA und zusätzlich auf einer Zusatz-GA sendet, erscheint einmal ohne
+`ueber`. Der `hinweis` erklärt „Zusatz-GA“ genau dann, wenn es welche gibt: Der Eintrag sendet auf diese GA, und ein Schreibtelegramm
+darauf erreicht auch das Ziel. Er sagt außerdem immer, dass ein Eintrag mit `ueber` „Logik …“ auf einen Eingang des Logikbausteins
+sendet, nicht auf das Ziel. Die Aktorbox selbst zählt nicht als Sender ihrer Zusatz-GA.
 Die Telegramm-GAs stehen in der Reihenfolge direkte Sender-GAs, Zusatz-GAs mit mindestens einem anderen Sender als der Aktorbox,
 Status-GAs. **[Muss]**
 

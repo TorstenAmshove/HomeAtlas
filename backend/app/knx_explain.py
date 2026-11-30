@@ -35,11 +35,14 @@ _UNKNOWN_NOTE = ("`?` in einem Text steht für die Bezeichnung aus der ETS, die 
                  "KO-Nummer (`KO <n>`) findet man den Eingang in der ETS.")
 _LIMIT_NOTE = ("Grenze: Die Logikfunktion selbst und ETS-Parameter sind nicht bekannt. `sicher` sendet laut Projekt; "
                "`kannSenden` kann senden (das Projekt zeigt nur Schreib- und Übertragen-Flag, es kann auch ein "
-               "Eingang sein, der nie sendet). Wer tatsächlich geschaltet hat, zeigen nur Telegramme "
+               "Eingang sein, der nie sendet). Ein Eintrag mit `ueber` \"Logik …\" sendet auf einen Eingang des "
+               "genannten Logikbausteins, nicht auf das Ziel: nicht als Schalter des Ziels nennen; ob er es über die "
+               "Logik beeinflusst, ist nicht bekannt. Wer tatsächlich geschaltet hat, zeigen nur Telegramme "
                "(`include_telegrams`).")
 _NO_CHAIN_NOTE = "Für dieses Ziel kennt der Graph keine Verknüpfung."
-_EXTRA_NOTE = ("`ueber` mit \"Zusatz-GA\": Sender auf einer weiteren GA desselben Aktor-KOs, nicht auf der GA der "
-               "Entität.")
+_EXTRA_NOTE = ("`ueber` mit \"Zusatz-GA\": Der Eintrag sendet auf die GA in `ga` (er hört nicht auf sie). Dieselben "
+               "Empfänger-KOs empfangen sie direkt, ohne Umweg über die GA der Entität. Ein Schreibtelegramm darauf "
+               "erreicht auch dieses Ziel und zählt bei der Frage mit, wer zuletzt geschaltet hat.")
 _HINWEIS = f"{_UNKNOWN_NOTE} {_LIMIT_NOTE}"
 _UNLINKED_CHANNEL_NOTE = ("Dieser Kanal hat im Projekt keine Gruppenadresse. Das ist z. B. ein einzelnes DALI-EVG, das über "
                           "eine DALI-Gruppe des Gateways geschaltet wird: nach dem Gruppennamen suchen und den "
@@ -202,7 +205,9 @@ def _add_senders(index: _Index, col: _Collector, ga: dict, depth_left: int, seen
                 if rec["type"] == "receives":
                     in_ga = index.nodes.get(rec["src"])
                     if in_ga is not None:
-                        _add_senders(index, col, in_ga, depth_left - 1, seen, via=f"Logik {node['label']}")
+                        _add_senders(index, col, in_ga, depth_left - 1, seen,
+                                     via=f"Logik {node['label']}: sendet nur auf deren Eingang, schaltet das Ziel "
+                                         "nicht direkt")
 
 
 def _add_actors(index: _Index, col: _Collector, node: dict, depth_left: int, seen: set[str]) -> None:
@@ -327,7 +332,8 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
         boxes = frozenset(box["id"] for _ga, box in extras)
         for ga, box in extras:
             _add_senders(index, col, ga, levels - 1, seen, skip=boxes,
-                         via=f'Zusatz-GA {ga["attrs"].get("address") or ga["id"]} am Kanal "{box["label"]}"')
+                         via=f'Zusatz-GA {ga["attrs"].get("address") or ga["id"]} am Kanal "{box["label"]}": '
+                             "sendet darauf, erreicht damit auch das Ziel")
             if any(e["src"] not in boxes for e in index.ins(ga["id"], "sends")):
                 extra_send[ga["attrs"].get("address") or ga["id"]] = ga
     # the target itself is no sender of its own chain (an actuator's switch KO often has the write flag)

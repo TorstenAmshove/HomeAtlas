@@ -443,3 +443,33 @@ def test_central_entity_does_not_list_senders_of_single_lights():
     assert "Zusatz-GA" not in out["hinweis"]
     # the other direction still works: the central GA reaches every receiver of the light's GA
     assert "logic:1.1.1/CH-9" in _all_senders(x.explain(g, _node(g, "light.decke")))
+
+
+def test_hint_says_that_a_telegram_on_an_extra_ga_reaches_the_target():
+    # live on #284: the chat read the old text as "listens on 15/7/5" and "not on this light"
+    g = _view(_central_src())
+    hinweis = x.explain(g, _node(g, "light.decke"))["hinweis"]
+    assert "sendet auf die GA in `ga`" in hinweis
+    assert "erreicht auch dieses Ziel" in hinweis
+
+
+def test_hint_says_that_a_logic_input_is_no_direct_sender():
+    # live on #284: an input of the logic block was listed as a switch of the light
+    g = _view()
+    for target in ("light.decke", "Ausgang"):  # the same for an entity and an actuator channel
+        hinweis = x.explain(g, _node(g, target))["hinweis"]
+        assert "Eingang des genannten Logikbausteins, nicht auf das Ziel" in hinweis
+
+
+def test_ueber_itself_says_direction_and_effect():
+    # live on #284: the hint alone was not enough, the chat still mixed up "sends on" and "listens on"
+    src = _central_src()
+    src["project"]["communication_objects"]["ko7"] = {
+        "text": "Praesenz", "channel": "CH-5", "device_address": "1.1.1", "flags": {"transmit": True},
+        "group_address_links": ["1/1/9"]}  # sends on the logic block's input GA
+    g = _view(src)
+    senders = _all_senders(x.explain(g, _node(g, "light.decke"), depth=2))
+    assert senders["logic:1.1.1/CH-9"]["ueber"] == (
+        'Zusatz-GA 15/7/5 am Kanal "Ausgang ?": sendet darauf, erreicht damit auch das Ziel')
+    assert senders["ch:1.1.1/CH-5"]["ueber"] == (
+        "Logik Logik: sendet nur auf deren Eingang, schaltet das Ziel nicht direkt")
