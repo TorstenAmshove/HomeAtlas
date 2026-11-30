@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from . import db, discovery, exposure, firewall_eval, llm_providers, probe_auth, prompts
+from . import db, discovery, exposure, firewall_eval, knx_doc, llm_providers, probe_auth, prompts
 
 KIND_LABELS = {
     "router": "Router", "network": "Netzwerk-Gerät", "server": "Server", "nas": "Netzwerkspeicher",
@@ -135,16 +135,24 @@ TOPICS: tuple[Topic, ...] = (
         11, include_accounts=True,
     ),
     Topic(
+        "knx-verknuepfungen", "KNX & Verknüpfungen", (),
+        "Welche Taster, Präsenzmelder, Logikbausteine und Automationen in welchem Raum was schalten.",
+        "Hier steht pro Raum, was die KNX-Geräte und Automationen schalten und wohin der Status geht. "
+        "Die Angaben stammen aus dem ETS-Projekt und Home Assistant; von Hand ergänzte Hinweise heißen "
+        "„Manuelle Notiz“.",
+        12, extra_sections=("knx",),
+    ),
+    Topic(
         "notfall", "Wenn etwas nicht funktioniert", (),
         "Eine Checkliste für den Störungsfall.",
-        "", 12, extra_sections=("emergency",),
+        "", 13, extra_sections=("emergency",),
     ),
     Topic(
         "wer-darf-mit-wem", "Wer darf mit wem sprechen", (),
         "Welche Netze und Geräte laut Firewall miteinander sprechen dürfen.",
         "Hier steht, welche Netze (Zonen) laut Firewall miteinander sprechen dürfen und wo es Ausnahmen gibt. "
         "Die Regeln werden nur gelesen, nie verändert.",
-        13, extra_sections=("firewall",),
+        14, extra_sections=("firewall",),
     ),
 )
 
@@ -921,6 +929,13 @@ async def _generate(settings: dict, use_llm: bool, log, only_slug: str | None) -
         elif "firewall" in topic.extra_sections:
             sections.append(topic.fallback + "\n")
             sections.append(_firewall_section())
+            body = "\n".join(sections)
+            intro = topic.intro_hint
+        elif "knx" in topic.extra_sections:
+            # always the renderer, never the LLM (also with use_llm=True); manual notes are redacted inside
+            record = db.get_graph()
+            sections.append(topic.fallback + "\n")
+            sections.append(knx_doc.render(record["graph"] if record else None, db.list_knx_notes()))
             body = "\n".join(sections)
             intro = topic.intro_hint
         elif "emergency" in topic.extra_sections:

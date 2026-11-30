@@ -31,3 +31,34 @@ def sources() -> dict:
         ],
         "scripts": [], "scenes": [],
     })
+
+
+GROUP_RANGES = {"1": {"name": "Licht", "address_start": 2048, "address_end": 4095, "comment": "", "group_addresses": [],
+                      "group_ranges": {"1/1": {"name": "EG", "address_start": 2304, "address_end": 2559, "comment": "",
+                                               "group_addresses": ["1/1/1", "1/1/2"], "group_ranges": {}}}}}
+
+
+def space(identifier, name, kind="Room", devices=(), spaces=None):
+    return {"identifier": identifier, "name": name, "type": kind, "devices": list(devices), "spaces": spaces or {}}
+
+
+def rooms_sources(*, rename=None, spaces=None, functions=None, style="ThreeLevel", ranges=True) -> dict:
+    """The base sources with ETS rooms: `102 - Wohnzimmer` (button BE1), distribution board `Schaltschrank` (the
+    actuator 1.1.2 that switches the ceiling light), GA names renamed with `NNN_` prefixes."""
+    src = sources()
+    project = src["project"]
+    names = {"1/1/1": "102_Licht_Decke_Schalten", "1/1/2": "102_Licht_Decke_Status", "1/1/3": "Licht Flur",
+             "1/1/9": "Zweite GA", **(rename or {})}
+    for address, name in names.items():
+        project["group_addresses"][address]["name"] = name
+    project["locations"] = {"Haus": space("B-1", "Haus", "Building", spaces=spaces or {
+        "EG": space("F-1", "EG", "Floor", spaces={
+            "102 - Wohnzimmer": space("R-102", "102 - Wohnzimmer", devices=["1.1.1"]),
+            "Schaltschrank": space("D-1", "Schaltschrank", "DistributionBoard", devices=["1.1.2"])})})}
+    if functions is not None:
+        project["functions"] = functions
+    if ranges:
+        project["group_ranges"] = GROUP_RANGES
+    if style:
+        project["info"]["group_address_style"] = style
+    return src

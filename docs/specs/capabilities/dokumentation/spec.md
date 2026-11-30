@@ -6,7 +6,7 @@
 
 Haushaltsmitglieder ohne IT-Kenntnisse sollen im Störungsfall nachlesen können, was es im Heimnetz
 gibt, wozu es dient und was zu tun ist. Das System erzeugt dazu aus dem Inventar eine nach
-Themen (nicht nach Technik) sortierte Markdown-Dokumentation in 13 Kapiteln. Bewohner können je
+Themen (nicht nach Technik) sortierte Markdown-Dokumentation in 15 Kapiteln. Bewohner können je
 Kapitel eigene, dauerhafte Notizen ergänzen oder eine ganze Seite selbst schreiben; jeder frühere
 Stand bleibt abrufbar und wiederherstellbar.
 
@@ -28,7 +28,7 @@ Alle Routen setzen eine angemeldete Sitzung mit eingerichteter Zwei-Faktor-Anmel
 ## Anforderungen
 
 ### Requirement: Feste Kapitelstruktur
-Das System MUSS genau 14 Kapitel mit festen Kürzeln, Titeln und fester Reihenfolge erzeugen; Geräte
+Das System MUSS genau 15 Kapitel mit festen Kürzeln, Titeln und fester Reihenfolge erzeugen; Geräte
 werden über ihre Kategorie (`kind`) genau einem Kapitel zugeordnet. **[Muss]**
 
 | # | Slug | Titel | Kategorien | Inhalt |
@@ -45,8 +45,9 @@ werden über ihre Kategorie (`kind`) genau einem Kapitel zugeordnet. **[Muss]**
 | 9 | `sonstige-geraete` | Weitere Geräte | other | Einleitung, Gerätetabelle, Details |
 | 10 | `erreichbarkeit` | Erreichbarkeit von außen | – | Einleitung, Ketten je öffentlichem Hostnamen (aktiv/verwaist/unklar), „Extern gehostet“, „Intern per TLS erreichbare Dienste“, DynDNS, Portweiterleitungen, Hinweise; Leerzustand ohne Quellen. Siehe [erreichbarkeit](../erreichbarkeit/spec.md) |
 | 11 | `zugaenge-und-konten` | Zugänge und Konten | – | Einleitung, „Hinterlegte Zugänge“ |
-| 12 | `notfall` | Wenn etwas nicht funktioniert | – | Notfall-Checkliste |
-| 13 | `wer-darf-mit-wem` | Wer darf mit wem sprechen | – | Zonenmatrix (Quelle × Ziel: erlaubt/gesperrt/teilweise/unklar, höchstens 12 Zonen), Ausnahmen je Zonenpaar (höchstens 10 je Paar), Freigaben je kritischem System, Host-Firewalls (nftables), Hinweise (deaktivierte Regeln, nicht ausgewertete Quellen); Leerzustand ohne Daten. Siehe [firewall](../firewall/spec.md) |
+| 12 | `knx-verknuepfungen` | KNX & Verknüpfungen | – | Pro Raum die Entitäten und nicht gebundenen Gruppenadressen mit Sendern, Automationen und Statusempfängern, Abschnitt „Logikbausteine“, „Weitere manuelle Notizen“; immer Renderer, nie LLM; Leerzustand ohne Graph. Siehe [knx-verknuepfungen](../knx-verknuepfungen/spec.md) |
+| 13 | `notfall` | Wenn etwas nicht funktioniert | – | Notfall-Checkliste |
+| 14 | `wer-darf-mit-wem` | Wer darf mit wem sprechen | – | Zonenmatrix (Quelle × Ziel: erlaubt/gesperrt/teilweise/unklar, höchstens 12 Zonen), Ausnahmen je Zonenpaar (höchstens 10 je Paar), Freigaben je kritischem System, Host-Firewalls (nftables), Hinweise (deaktivierte Regeln, nicht ausgewertete Quellen); Leerzustand ohne Daten. Siehe [firewall](../firewall/spec.md) |
 
 Jedes Kapitel hat einen festen, handgeschriebenen Einleitungstext (Fallback) und eine Kurzbeschreibung
 (`intro`), die als Metadatum gespeichert wird. Kategorielabels (deutsch) und Zustandslabels

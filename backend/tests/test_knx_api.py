@@ -203,3 +203,93 @@ def test_put_then_scan_then_explain_links(client, monkeypatch):
     assert client.post("/api/knx/refresh").json()["changed"] is True
     out = json.loads(asyncio.run(tools.dispatch("explain_links", {"query": "x", "nodeId": "logic:1.1.1/CH-9"})))
     assert out["ziel"]["notiz"] == "5 min Nachlauf"
+
+
+# --- chapter on refresh (#275, PR B) --------------------------------------------------------------
+
+def _fake_unchanged(monkeypatch, available=True):
+    _fake_read(monkeypatch, {"changed": False, "available": available, "warnings": [] if available else ["weg"]})
+
+
+def _chapter():
+    page = db.get_doc_page("knx-verknuepfungen")
+    return page["bodyMd"] if page else ""
+
+
+def test_saved_note_appears_in_chapter_after_refresh_with_unchanged_graph(client, monkeypatch):
+    _store()
+    _as(auth.ROLE_ADMIN)
+    _fake_unchanged(monkeypatch)
+    client.post("/api/knx/refresh")
+    assert "5 min Nachlauf" not in _chapter()
+    client.put("/api/knx/notes", json={"nodeId": "logic:1.1.1/CH-9", "note": "5 min Nachlauf"})
+    assert "5 min Nachlauf" not in _chapter()  # PUT does not regenerate
+    assert client.post("/api/knx/refresh").json()["changed"] is False
+    assert "Manuelle Notiz: 5 min Nachlauf" in _chapter()
+
+
+def test_deleted_note_disappears_from_chapter_after_refresh(client, monkeypatch):
+    _store()
+    _as(auth.ROLE_ADMIN)
+    _fake_unchanged(monkeypatch)
+    client.put("/api/knx/notes", json={"nodeId": "logic:1.1.1/CH-9", "note": "weg damit"})
+    client.post("/api/knx/refresh")
+    assert "weg damit" in _chapter()
+    client.put("/api/knx/notes", json={"nodeId": "logic:1.1.1/CH-9", "note": ""})
+    client.post("/api/knx/refresh")
+    assert "weg damit" not in _chapter()
+
+
+def test_refresh_without_changes_creates_no_doc_version(client, monkeypatch):
+    _store()
+    _as(auth.ROLE_ADMIN)
+    _fake_unchanged(monkeypatch)
+    client.post("/api/knx/refresh")
+    count = len(db.list_doc_versions("knx-verknuepfungen"))
+    client.post("/api/knx/refresh")
+    assert len(db.list_doc_versions("knx-verknuepfungen")) == count
+
+
+def test_refresh_regenerates_chapter_when_ha_unreachable(client, monkeypatch):
+    _store()
+    _as(auth.ROLE_ADMIN)
+    _fake_unchanged(monkeypatch, available=False)
+    assert client.post("/api/knx/refresh").json()["available"] is False
+    assert "Wohnzimmer" in _chapter() or "Decke" in _chapter()
+
+
+def test_refresh_without_stored_graph_writes_no_chapter(client, monkeypatch):
+    _as(auth.ROLE_ADMIN)
+    _fake_unchanged(monkeypatch, available=False)
+    client.post("/api/knx/refresh")
+    assert db.get_doc_page("knx-verknuepfungen") is None
+
+
+def test_refresh_changed_regenerates_only_knx_chapter(client, monkeypatch):
+    _store()
+    _as(auth.ROLE_ADMIN)
+    _fake_read(monkeypatch, {"changed": True, "available": True, "warnings": []})
+    client.post("/api/knx/refresh")
+    assert [p["slug"] for p in db.list_doc_pages()] == ["knx-verknuepfungen"]
+
+
+def test_refresh_conflict_while_generating_409(client, monkeypatch):
+    _as(auth.ROLE_ADMIN)
+    _fake_unchanged(monkeypatch)
+    from app import docs
+    monkeypatch.setattr(docs, "is_generating", lambda: True)
+    assert client.post("/api/knx/refresh").status_code == 409
+
+
+def test_scan_then_refresh_builds_chapter(client, monkeypatch):
+    from app import probe_auth
+    _as(auth.ROLE_ADMIN)
+    account = db.create_account({"category": "homeassistant", "label": "HA", "url": "http://ha:8123",
+                                 "username": "", "secret": "tok"})
+    db.update_account(account["id"], {"allowProbe": 1})
+
+    async def fake(url, acc):
+        return {"ok": True, "available": True, "error": "", "warnings": [], "sources": sources()}
+    monkeypatch.setattr(probe_auth, "ha_read_knx_sources", fake)
+    assert client.post("/api/knx/refresh").json()["changed"] is True
+    assert "## " in _chapter() and "light.decke" in _chapter()

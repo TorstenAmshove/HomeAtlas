@@ -17,7 +17,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import auth, db, knx_graph, pipeline
+from .. import auth, db, docs, knx_graph, pipeline
 from ..deps import current_user, require_admin
 from ..knx_notes import NOTE_MAX, clean_note
 
@@ -83,9 +83,14 @@ async def put_knx_note(body: NoteBody, _: dict = Depends(require_admin)) -> dict
 
 @router.post("/api/knx/refresh")
 async def refresh_knx(_: dict = Depends(require_admin)) -> dict:
-    """Rebuilds the graph now (after an ETS upload), without a network scan. A new version only on changed
-    content. 200 with `available: false` / `warnings` when Home Assistant is not reachable or has no project."""
-    if db.running_scan():
-        raise HTTPException(409, "Es läuft gerade ein Scan. Bitte danach erneut versuchen.")
+    """Rebuilds the graph now (after an ETS upload), without a network scan. A new graph version only on changed
+    content (`changed`). As soon as a stored graph exists the chapter "KNX & Verknüpfungen" is rewritten, also when
+    nothing changed or Home Assistant is not reachable: a manual note is not part of the graph hash, this is how it
+    reaches the chapter. No LLM; a new documentation version only if the text differs. 200 with `available: false` /
+    `warnings` when Home Assistant is not reachable or has no project."""
+    if db.running_scan() or docs.is_generating():
+        raise HTTPException(409, "Es läuft gerade ein Scan oder die Dokumentation wird erzeugt. Bitte danach erneut versuchen.")
     result = await pipeline.read_knx_graph(lambda _line: None)
+    if db.get_graph() is not None:
+        await docs.generate(db.get_settings(), use_llm=False, only_slug="knx-verknuepfungen")
     return {"changed": result["changed"], "available": result["available"], "warnings": result["warnings"]}

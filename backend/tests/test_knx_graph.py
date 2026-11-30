@@ -467,3 +467,62 @@ def test_note_reaches_collapsed_box():
     out = knx_graph.collapse_channels(knx_graph.apply_notes(g, {"logic:1.1.1/CH-9": "n", "ch:1.1.1/CH-4": "k"}))
     notes = {n["id"]: n["attrs"].get("note") for n in out["nodes"]}
     assert notes["logic:1.1.1/CH-9"] == "n" and notes["ch:1.1.1/CH-4"] == "k"
+
+
+# --- group ranges (#275, ADR-0031) ---------------------------------------------------------------
+
+def _paths(src):
+    return {n["id"]: n["attrs"].get("groupPath") for n in knx_graph.build_graph(src)["nodes"] if n["type"] == "ga"}
+
+
+def test_group_path_on_ga_nodes():
+    from tests.knx_helpers import rooms_sources
+    paths = _paths(rooms_sources())
+    assert paths["ga:1/1/1"] == ["Licht", "EG"] and paths["ga:1/1/2"] == ["Licht", "EG"]
+    assert paths["ga:1/1/3"] is None
+
+
+def test_group_path_changes_hash_once():
+    from tests.knx_helpers import rooms_sources, sources
+    assert knx_graph.build_graph(sources()) != knx_graph.build_graph(rooms_sources())
+    assert knx_graph.build_graph(rooms_sources()) == knx_graph.build_graph(rooms_sources())
+
+
+def test_group_path_ignores_comment_and_range_bounds():
+    import copy
+    from tests.knx_helpers import rooms_sources
+    a = rooms_sources()
+    b = copy.deepcopy(a)
+    rng = b["project"]["group_ranges"]["1"]
+    rng["comment"], rng["address_start"] = "neu", 1
+    rng["group_ranges"]["1/1"]["comment"] = "auch neu"
+    assert knx_graph.build_graph(a) == knx_graph.build_graph(b)
+
+
+def test_missing_group_ranges_no_attr():
+    from tests.knx_helpers import rooms_sources
+    assert all(v is None for v in _paths(rooms_sources(ranges=False)).values())
+
+
+def test_malformed_group_ranges_are_ignored():
+    from tests.knx_helpers import rooms_sources
+    for bad in ("x", [1], {"1": "x"}, {"1": {"name": "", "group_addresses": ["1/1/1"]}},
+                {"1": {"name": "A", "group_addresses": "1/1/1"}},
+                {"1": {"name": "A", "group_addresses": ["1/1/1"]}, "2": {"name": "B", "group_addresses": ["1/1/1"]}}):
+        src = rooms_sources(ranges=False)
+        src["project"]["group_ranges"] = bad
+        assert _paths(src)["ga:1/1/1"] is None
+    deep = cur = {}
+    for i in range(20):
+        cur["1"] = {"name": f"L{i}", "group_addresses": [], "group_ranges": {}}
+        cur = cur["1"]["group_ranges"]
+    cur["1"] = {"name": "deep", "group_addresses": ["1/1/1"], "group_ranges": {}}
+    src = rooms_sources(ranges=False)
+    src["project"]["group_ranges"] = deep
+    assert _paths(src)["ga:1/1/1"] is None
+
+
+def test_group_address_style_in_meta():
+    from tests.knx_helpers import rooms_sources
+    assert knx_graph.build_graph(rooms_sources())["meta"]["groupAddressStyle"] == "ThreeLevel"
+    assert "groupAddressStyle" not in knx_graph.build_graph(rooms_sources(style=""))["meta"]
