@@ -473,3 +473,46 @@ def test_ueber_itself_says_direction_and_effect():
         'Zusatz-GA 15/7/5 am Kanal "Ausgang ?": sendet darauf, erreicht damit auch das Ziel')
     assert senders["ch:1.1.1/CH-5"]["ueber"] == (
         "Logik Logik: sendet nur auf deren Eingang, schaltet das Ziel nicht direkt")
+
+
+def _bind(src, address, entity_id):
+    src["entitiesByGroup"][address] = [{"platform": "knx", "unique_id": f"u-{entity_id}", "ui": False}]
+    src["entityRegistry"].append(
+        {"entity_id": entity_id, "platform": "knx", "unique_id": f"u-{entity_id}", "name": entity_id})
+
+
+def test_switch_ga_without_ets_sender_is_a_telegram_ga():
+    # live on #284: Home Assistant switched on the GA, but nobody sends on it in the ETS project
+    src = sources()
+    src["project"]["communication_objects"]["ko1"]["group_address_links"] = ["1/1/9"]
+    g = _view(src)
+    _, gas = x.explain_full(g, _node(g, "light.decke"))
+    assert [a["address"] for a in gas] == ["1/1/1", "1/1/2"]
+
+
+def test_extra_ga_bound_in_home_assistant_is_a_telegram_ga_after_ets_senders():
+    src = _central_src()
+    cos = src["project"]["communication_objects"]
+    for addr in ("15/7/1", "15/7/2"):  # both reach the light, nobody sends on them in the ETS project
+        src["project"]["group_addresses"][addr] = {"name": addr, "address": addr, "identifier": f"G-{addr}"}
+        cos["ko3"]["group_address_links"].append(addr)
+    _bind(src, "15/7/1", "button.zentral")  # Home Assistant can send here, but not on 15/7/2
+    g = _view(src)
+    _, gas = x.explain_full(g, _node(g, "light.decke"))
+    assert [a["address"] for a in gas] == ["1/1/1", "15/7/5", "15/7/1", "1/1/2"]
+
+
+def test_direct_gas_come_before_extra_gas_even_without_ets_sender():
+    src = _central_src()
+    src["project"]["communication_objects"]["ko1"]["group_address_links"] = ["1/1/9"]
+    g = _view(src)
+    _, gas = x.explain_full(g, _node(g, "light.decke"))
+    assert [a["address"] for a in gas] == ["1/1/1", "15/7/5", "1/1/2"]
+
+
+def test_channel_target_asks_gas_home_assistant_can_send_on_but_no_others():
+    src = sources()
+    src["project"]["communication_objects"]["ko1"]["group_address_links"] = ["1/1/9"]
+    g = _view(src)  # the actuator receives 1/1/1 (bound to light.decke) and 1/1/3 (not bound, no sender)
+    _, gas = x.explain_full(g, x.resolve(g, node_id="ch:1.1.2/CH-1")["node"])
+    assert [a["address"] for a in gas] == ["1/1/1"]

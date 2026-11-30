@@ -181,7 +181,8 @@ def test_telegrams_with_empty_graph_target(temp_db, monkeypatch):
     _ha()
     seen = _fake_telegrams(monkeypatch)
     out = _call({"query": "light.decke", "include_telegrams": True})
-    assert "keine KNX-Gruppenadressen" in out["telegramsError"] and "addresses" not in seen
+    assert "keine Gruppenadresse mit bekanntem Sender oder Status" in out["telegramsError"]
+    assert "addresses" not in seen
 
 
 def test_knx_explain_imports_no_source_modules():

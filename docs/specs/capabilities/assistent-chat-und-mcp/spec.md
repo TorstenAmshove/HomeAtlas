@@ -504,11 +504,14 @@ dem `hinweis` allein verwechselt hat (live auf #284). Ein Sender, der direkt auf
 `ueber`. Der `hinweis` erklärt „Zusatz-GA“ genau dann, wenn es welche gibt: Der Eintrag sendet auf diese GA, und ein Schreibtelegramm
 darauf erreicht auch das Ziel. Er sagt außerdem immer, dass ein Eintrag mit `ueber` „Logik …“ auf einen Eingang des Logikbausteins
 sendet, nicht auf das Ziel. Die Aktorbox selbst zählt nicht als Sender ihrer Zusatz-GA.
-Die Telegramm-GAs stehen in der Reihenfolge direkte Sender-GAs, Zusatz-GAs mit mindestens einem anderen Sender als der Aktorbox,
-Status-GAs. **[Muss]**
+Die Telegramm-GAs stehen in der Reihenfolge direkte GAs, Zusatz-GAs, Status-GAs. Bei direkten und Zusatz-GAs kommen zuerst die mit einem
+Sender im ETS-Projekt (bei Zusatz-GAs: einem anderen als der Aktorbox), dann die, auf denen nur Home Assistant senden kann (Bindung an
+eine HA-Entität mit Rolle `switch`/`unknown`). Das ETS-Projekt kennt Home Assistant nicht als Sender; ohne diese GAs fehlten dessen
+Schaltbefehle. Das gilt auch für Kanäle und Logikbausteine. GAs ohne beides werden nicht abgefragt; ist keine übrig, nennt
+`telegramsError` genau das. **[Muss]**
 
 Mit `include_telegrams` (nur echter Boolean) werden zusätzlich **live** per `knx/query_telegrams` die letzten Telegramme auf den GAs der Kette abgefragt:
-je GA eine Abfrage (`destinations`, `limit` 5, `start_time` = jetzt − 10 Tage) über eine Verbindung, höchstens 6 GAs (Sender-GAs zuerst) und 30
+je GA eine Abfrage (`destinations`, `limit` 5, `start_time` = jetzt − 10 Tage) über eine Verbindung, höchstens 6 GAs (Reihenfolge siehe oben) und 30
 Telegramme, Werte auf 80 Zeichen gekürzt und geschwärzt (`GroupValueRead` ohne Wert, leer). Richtung `Outgoing` heißt bei einem Schreibtelegramm
 „Home Assistant selbst“ (Automation/Skript/Dashboard), bei `GroupValueRead` „Home Assistant fragt den Status ab“ (keine Schaltung) und bei
 `GroupValueResponse` „Home Assistant beantwortet eine Statusabfrage“. Jedes Telegramm trägt das von HomeAtlas berechnete Alter `vor`

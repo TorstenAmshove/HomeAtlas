@@ -875,7 +875,8 @@ def _telegram_age(stamp: str, now: datetime | None = None) -> str:
 async def _knx_telegrams(graph: dict, gas: list[dict], account_id: str) -> dict:
     """Live telegrams for the chain's GAs; a failure leaves the graph part valid (`telegramsError`)."""
     if not gas:
-        return {"telegramsError": "Zu diesem Ziel gibt es keine KNX-Gruppenadressen, also keine Telegramme."}
+        return {"telegramsError": "Zu diesem Ziel gibt es keine Gruppenadresse mit bekanntem Sender oder Status, "
+                                  "also wurden keine Telegramme abgefragt."}
     account, url, error = _pick_ha_account(account_id)
     if account is None:
         return {"telegramsError": error}

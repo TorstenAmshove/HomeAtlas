@@ -288,13 +288,20 @@ def _extra_gas(index: _Index, switch: list[dict], skip: set[str]) -> list[tuple[
     return sorted(found.values(), key=lambda t: (t[0]["attrs"].get("address") or t[0]["id"], t[1]["id"]))
 
 
+def _ha_can_send(index: _Index, ga: dict) -> bool:
+    """Home Assistant is no sender in the ETS project, but writes on GAs an entity switches through."""
+    return any(e["attrs"].get("role") in ("switch", "unknown") for e in index.outs(ga["id"], "binds"))
+
+
 def _ga_text(ga: dict) -> str:
     return f"{ga['attrs'].get('address') or ga['id']} {ga['label']}"
 
 
 def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, list[dict]]:
-    """-> (explanation, telegram_gas). `telegram_gas` = [{"address", "label", "rolle"}], sender GAs of the
-    chain first, then status GAs (each sorted by address), for the live telegram query."""
+    """-> (explanation, telegram_gas). `telegram_gas` = [{"address", "label", "rolle"}] for the live query, which
+    only asks the first few: direct GAs, extra GAs, status GAs. Within the first two, GAs with a sender in the
+    ETS project come before those only Home Assistant can send on (each group sorted by address). Status GAs
+    are last because they do not say who switched."""
     index = _Index(graph)
     levels = parse_depth(depth)
     result: dict = {"ziel": _ref(node), "tiefe": levels}
@@ -306,6 +313,7 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
     col = _Collector()
     seen: set[str] = {node["id"]}
     send_gas: dict[str, dict] = {}
+    ha_gas: dict[str, dict] = {}
     status_gas: dict[str, dict] = {}
     switch, state, entities = _target_gas(index, node)
     for ga in switch:
@@ -317,6 +325,8 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
                                                      "ga": _ga_text(ga)})
         if index.ins(ga["id"], "sends"):
             send_gas[ga["attrs"].get("address") or ga["id"]] = ga
+        elif _ha_can_send(index, ga):
+            ha_gas[ga["attrs"].get("address") or ga["id"]] = ga
     for ga in state:
         status_gas[ga["attrs"].get("address") or ga["id"]] = ga
         for rec in index.outs(ga["id"], "receives"):
@@ -325,6 +335,7 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
                 col.add("statusEmpfaenger", target["id"], {**_ref(target), "zusammenfassung": _summary(target),
                                                            "ga": _ga_text(ga)})
     extra_send: dict[str, dict] = {}
+    extra_ha: dict[str, dict] = {}
     extras: list[tuple[dict, dict]] = []
     if node["type"] in ("ha_entity", "group"):
         extras = _extra_gas(index, switch, {g["id"] for g in switch + state})
@@ -336,6 +347,8 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
                              "sendet darauf, erreicht damit auch das Ziel")
             if any(e["src"] not in boxes for e in index.ins(ga["id"], "sends")):
                 extra_send[ga["attrs"].get("address") or ga["id"]] = ga
+            elif _ha_can_send(index, ga):
+                extra_ha[ga["attrs"].get("address") or ga["id"]] = ga
     # the target itself is no sender of its own chain (an actuator's switch KO often has the write flag)
     for section in ("sicher", "kannSenden"):
         col.lists[section].pop(node["id"], None)
@@ -380,12 +393,12 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
     if extras:
         hinweis = f"{hinweis} {_EXTRA_NOTE}"
     result["hinweis"] = hinweis
-    gas = [{"address": a, "label": send_gas[a]["label"], "rolle": "sender"} for a in sorted(send_gas)]
-    gas += [{"address": a, "label": extra_send[a]["label"], "rolle": "sender"} for a in sorted(extra_send)
-            if a not in send_gas]
-    gas += [{"address": a, "label": status_gas[a]["label"], "rolle": "status"} for a in sorted(status_gas)
-            if a not in send_gas and a not in extra_send]
-    return _bound(result), gas
+    gas: dict[str, dict] = {}
+    for group, role in ((send_gas, "sender"), (ha_gas, "sender"), (extra_send, "sender"), (extra_ha, "sender"),
+                        (status_gas, "status")):
+        for address in sorted(group):
+            gas.setdefault(address, {"address": address, "label": group[address]["label"], "rolle": role})
+    return _bound(result), list(gas.values())
 
 
 def explain(graph: dict, node: dict, depth: object = None) -> dict:
