@@ -54,10 +54,27 @@ _MAX_TRACEROUTES = 2
 _traceroute_slots = 0
 
 
+def _text(value) -> str:
+    """Arguments arrive untyped (REST `args`, LLM, MCP), so a name or URL may be any JSON value."""
+    if value and not isinstance(value, str):
+        raise DiagnosticError("Hostname, IP-Adresse oder URL muss als Text angegeben werden.")
+    return (value or "").strip()
+
+
+def _ensure_encodable(host: str) -> None:
+    """`getaddrinfo` encodes names like this first; an empty or too long label ("a..b") raises a
+    UnicodeError there, which is not an OSError."""
+    try:
+        host.encode("idna")
+    except UnicodeError:
+        raise DiagnosticError(f"'{host}' ist kein gültiger Hostname und keine gültige IP-Adresse.") from None
+
+
 def _validate_host(host: str) -> str:
-    host = (host or "").strip()
+    host = _text(host)
     if not _HOST_RE.match(host):
         raise DiagnosticError(f"'{host}' ist kein gültiger Hostname und keine gültige IP-Adresse.")
+    _ensure_encodable(host)
     return host
 
 
@@ -66,7 +83,7 @@ def _bounded_int(value, default: int, low: int, high: int, what: str) -> int:
         return default
     try:
         number = int(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:  # OverflowError: int(Infinity)
         raise DiagnosticError(f"'{value}' ist keine gültige Zahl für {what}.") from exc
     return max(low, min(high, number))
 
@@ -92,7 +109,7 @@ async def _ensure_allowed_target(host: str) -> None:
 def _validate_port(port: int) -> int:
     try:
         port = int(port)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise DiagnosticError(f"'{port}' ist keine gültige Portnummer.") from exc
     if not 1 <= port <= 65535:
         raise DiagnosticError("Portnummern liegen zwischen 1 und 65535.")
@@ -204,11 +221,15 @@ _HTTP_TOTAL_TIMEOUT = 15.0
 
 def _url_host(url: str) -> str:
     try:
-        host = httpx.URL(url).host
+        parsed = httpx.URL(url)
+        host = parsed.host
     except (httpx.InvalidURL, ValueError) as exc:
         raise DiagnosticError(f"'{url}' ist keine gültige Adresse.") from exc
     if not host:
         raise DiagnosticError(f"'{url}' enthält keinen Gerätenamen und keine IP-Adresse.")
+    _ensure_encodable(host)
+    if parsed.port is not None:
+        _validate_port(parsed.port)
     return host
 
 
@@ -237,7 +258,7 @@ async def _fetch_page(url: str) -> tuple[httpx.Response, bytes]:
 
 
 async def http_check(url: str) -> dict:
-    url = (url or "").strip()
+    url = _text(url)
     if not url.startswith(("http://", "https://")):
         raise DiagnosticError("Bitte eine vollständige Adresse angeben, die mit http:// oder https:// beginnt.")
     _url_host(url)
@@ -247,11 +268,16 @@ async def http_check(url: str) -> dict:
     except asyncio.TimeoutError:
         return {"url": url, "reachable": False,
                 "explanation": f"Die Seite {url} hat nicht innerhalb von {_HTTP_TOTAL_TIMEOUT:.0f} Sekunden geantwortet."}
+    except UnicodeError as exc:  # httpx builds the redirect target itself; `url` was checked above
+        raise DiagnosticError("Die Seite leitet auf eine ungültige Adresse um.") from exc
     except httpx.HTTPError as exc:
         return {"url": url, "reachable": False,
                 "explanation": f"Die Seite {url} ist nicht erreichbar ({exc.__class__.__name__}: {exc})."}
     elapsed = (time.monotonic() - started) * 1000
-    text = body.decode(resp.encoding or "utf-8", "replace")
+    try:
+        text = body.decode(resp.encoding or "utf-8", "replace")
+    except (LookupError, UnicodeError):  # a codec Python knows but cannot use here, e.g. "base64", "idna"
+        text = body.decode("utf-8", "replace")
     title_match = re.search(r"<title[^>]*>(.*?)</title>", text[:20000], re.IGNORECASE | re.DOTALL)
     title = re.sub(r"\s+", " ", title_match.group(1)).strip()[:120] if title_match else ""
     return {"url": url, "reachable": True, "status": resp.status_code, "title": title,
