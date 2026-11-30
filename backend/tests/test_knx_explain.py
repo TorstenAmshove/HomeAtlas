@@ -207,6 +207,23 @@ def test_non_entity_target_lists_neighbours():
     assert {i["nodeId"] for i in out["nachbarn"]["ausgehend"]["items"]} >= {"ent:binary_sensor.pm"}
 
 
+def test_actuator_channel_target_follows_the_chain():
+    # live on #274: "Wer schaltet 100 Spots?" resolved to the DALI channel and listed only neighbours
+    g = _view(_rich())
+    out = x.explain(g, x.resolve(g, node_id="ch:1.1.2/CH-1")["node"])
+    who = out["wer_schaltet"]
+    assert _ids(who["sicher"]) == ["ch:1.1.1/CH-4"]
+    assert "ch:1.1.2/CH-1" not in _ids(who["sicher"]) + _ids(who["kannSenden"]) + _ids(who["empfaenger"])
+    assert _ids(out["haEntitaeten"]) == ["ent:light.decke"]
+    assert {"auto:automation.act", "auto:automation.call"} <= set(_ids(who["automationen"]))
+    assert _ids(who["dashboards"]) == ["dash:home"]
+    assert "auto:automation.trig" in _ids(out["status_geht_an"]["automationenLoesenAus"])
+    assert _NO_CHAIN not in out["hinweis"]
+
+
+_NO_CHAIN = x._NO_CHAIN_NOTE
+
+
 def test_admin_note_passed_through_when_present():
     g = _view()
     for node in g["nodes"]:

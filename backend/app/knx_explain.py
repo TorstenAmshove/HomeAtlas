@@ -201,13 +201,49 @@ def _section(items: list[dict]) -> dict:
     return {"items": items[:_SECTION_MAX], "total": len(items), "truncated": len(items) > _SECTION_MAX}
 
 
+def _target_gas(index: _Index, node: dict) -> tuple[list[dict], list[dict], list[dict]]:
+    """-> (switch GAs, status GAs, HA entities) for the target.
+
+    An entity/group: its bound GAs by role. A channel or logic block (an actuator box such as a DALI
+    group, live-checked on #274: "Wer schaltet 100 Spots?" hit the DALI channel): the GAs it receives
+    are its switch GAs, the GAs it sends (and does not also receive) its status GAs, and the HA
+    entities bound to any of them are followed like the entity itself."""
+    if node["type"] in ("ha_entity", "group"):
+        switch, state = [], []
+        for edge in index.ins(node["id"], "binds"):
+            ga = index.nodes.get(edge["src"])
+            if ga is None:
+                continue
+            role = edge["attrs"].get("role")
+            if role in ("switch", "unknown"):
+                switch.append(ga)
+            if role == "state":
+                state.append(ga)
+        return switch, state, [node]
+    switch = [index.nodes[e["src"]] for e in index.ins(node["id"], "receives") if e["src"] in index.nodes]
+    switch_ids = {g["id"] for g in switch}
+    state = [index.nodes[e["dst"]] for e in index.outs(node["id"], "sends")
+             if e["dst"] in index.nodes and e["dst"] not in switch_ids]
+    entities: dict[str, dict] = {}
+    for ga in switch + state:
+        for edge in index.outs(ga["id"], "binds"):
+            ent = index.nodes.get(edge["dst"])
+            if ent is not None and ent["type"] in ("ha_entity", "group"):
+                entities.setdefault(ent["id"], ent)
+    return switch, state, sorted(entities.values(), key=lambda n: n["id"])
+
+
+def _ga_text(ga: dict) -> str:
+    return f"{ga['attrs'].get('address') or ga['id']} {ga['label']}"
+
+
 def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, list[dict]]:
     """-> (explanation, telegram_gas). `telegram_gas` = [{"address", "label", "rolle"}], sender GAs of the
     chain first, then status GAs (each sorted by address), for the live telegram query."""
     index = _Index(graph)
     levels = parse_depth(depth)
     result: dict = {"ziel": _ref(node), "tiefe": levels}
-    if node["type"] not in ("ha_entity", "group"):
+    if node["type"] not in ("ha_entity", "group", "channel", "logic"):
         result["nachbarn"] = _neighbours(index, node)
         result["hinweis"] = _HINWEIS
         return _bound(result), []
@@ -216,58 +252,61 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
     seen: set[str] = {node["id"]}
     send_gas: dict[str, dict] = {}
     status_gas: dict[str, dict] = {}
-    binds = index.ins(node["id"], "binds")
-    for edge in binds:
-        ga = index.nodes.get(edge["src"])
-        if ga is None:
-            continue
-        role = edge["attrs"].get("role")
-        if role in ("switch", "unknown"):
-            _add_senders(index, col, ga, levels - 1, seen)
-            for rec in index.outs(ga["id"], "receives"):
-                target = index.nodes.get(rec["dst"])
-                if target is not None:
-                    col.add("empfaenger", target["id"], {**_ref(target), "zusammenfassung": _summary(target),
-                                                         "ga": f"{ga['attrs'].get('address') or ga['id']} {ga['label']}"})
-            if index.ins(ga["id"], "sends"):
-                send_gas[ga["attrs"].get("address") or ga["id"]] = ga
-        if role == "state":
-            status_gas[ga["attrs"].get("address") or ga["id"]] = ga
-            for rec in index.outs(ga["id"], "receives"):
-                target = index.nodes.get(rec["dst"])
-                if target is not None:
-                    col.add("statusEmpfaenger", target["id"], {**_ref(target), "zusammenfassung": _summary(target),
-                                                               "ga": f"{ga['attrs'].get('address') or ga['id']} {ga['label']}"})
-    _add_actors(index, col, node, levels - 1, seen)
-    for edge in index.ins(node["id"], "contains"):  # scene / group containing the entity
-        holder = index.nodes.get(edge["src"])
-        if holder is not None and holder["type"] == "scene":
-            col.add("szenen", holder["id"], _actor_entry(index, holder))
-    for edge in index.ins(node["id"], "operates"):
-        dash = index.nodes.get(edge["src"])
-        if dash is not None:
-            col.add("dashboards", dash["id"], _with_note({**_ref(dash)}, dash))
-    # status goes on to automations that trigger on / check the entity
-    for edge in index.ins(node["id"], "trigger", "condition"):
-        auto = index.nodes.get(edge["src"])
-        if auto is None or auto["type"] != "automation":
-            continue
-        section = "loestAus" if edge["type"] == "trigger" else "bedingungIn"
-        entry = _actor_entry(index, auto)
-        if levels > 1:
-            targets = [index.nodes[e["dst"]]["label"] for e in index.outs(auto["id"], "action", "calls")
-                       if e["dst"] in index.nodes]
-            entry["schaltetDanach"] = sorted(set(targets))[:_NEIGHBOURS_MAX]
-        col.add(section, auto["id"], entry)
+    switch, state, entities = _target_gas(index, node)
+    for ga in switch:
+        _add_senders(index, col, ga, levels - 1, seen)
+        for rec in index.outs(ga["id"], "receives"):
+            target = index.nodes.get(rec["dst"])
+            if target is not None and target["id"] != node["id"]:
+                col.add("empfaenger", target["id"], {**_ref(target), "zusammenfassung": _summary(target),
+                                                     "ga": _ga_text(ga)})
+        if index.ins(ga["id"], "sends"):
+            send_gas[ga["attrs"].get("address") or ga["id"]] = ga
+    for ga in state:
+        status_gas[ga["attrs"].get("address") or ga["id"]] = ga
+        for rec in index.outs(ga["id"], "receives"):
+            target = index.nodes.get(rec["dst"])
+            if target is not None and target["id"] != node["id"]:
+                col.add("statusEmpfaenger", target["id"], {**_ref(target), "zusammenfassung": _summary(target),
+                                                           "ga": _ga_text(ga)})
+    # the target itself is no sender of its own chain (an actuator's switch KO often has the write flag)
+    for section in ("sicher", "kannSenden"):
+        col.lists[section].pop(node["id"], None)
+    for ent in entities:
+        seen.add(ent["id"])
+    for ent in entities:
+        _add_actors(index, col, ent, levels - 1, seen)
+        for edge in index.ins(ent["id"], "contains"):  # scene / group containing the entity
+            holder = index.nodes.get(edge["src"])
+            if holder is not None and holder["type"] == "scene":
+                col.add("szenen", holder["id"], _actor_entry(index, holder))
+        for edge in index.ins(ent["id"], "operates"):
+            dash = index.nodes.get(edge["src"])
+            if dash is not None:
+                col.add("dashboards", dash["id"], _with_note({**_ref(dash)}, dash))
+        # status goes on to automations that trigger on / check the entity
+        for edge in index.ins(ent["id"], "trigger", "condition"):
+            auto = index.nodes.get(edge["src"])
+            if auto is None or auto["type"] != "automation":
+                continue
+            section = "loestAus" if edge["type"] == "trigger" else "bedingungIn"
+            entry = _actor_entry(index, auto)
+            if levels > 1:
+                targets = [index.nodes[e["dst"]]["label"] for e in index.outs(auto["id"], "action", "calls")
+                           if e["dst"] in index.nodes]
+                entry["schaltetDanach"] = sorted(set(targets))[:_NEIGHBOURS_MAX]
+            col.add(section, auto["id"], entry)
 
     lists = {k: list(v.values()) for k, v in col.lists.items()}
+    if node["type"] in ("channel", "logic"):
+        result["haEntitaeten"] = _section([_with_note({**_ref(e)}, e) for e in entities])
     result["wer_schaltet"] = {k: _section(lists[k]) for k in (
         "sicher", "kannSenden", "automationen", "skripte", "szenen", "dashboards", "empfaenger")}
     result["status_geht_an"] = {"empfaenger": _section(lists["statusEmpfaenger"]),
                                 "automationenLoesenAus": _section(lists["loestAus"]),
                                 "automationenPruefenBedingung": _section(lists["bedingungIn"])}
     hinweis = _HINWEIS
-    if not any(lists.values()):
+    if not any(lists.values()) and not result.get("haEntitaeten", {}).get("total"):
         hinweis = f"{_NO_CHAIN_NOTE} {hinweis}"
     result["hinweis"] = hinweis
     gas = [{"address": a, "label": send_gas[a]["label"], "rolle": "sender"} for a in sorted(send_gas)]
@@ -300,7 +339,7 @@ def _lists_of(result: dict) -> list[list]:
              status.get("empfaenger"), who.get("empfaenger"), who.get("skripte"), who.get("sicher"),
              who.get("automationen")]
     near = result.get("nachbarn") or {}
-    order += [near.get("ausgehend"), near.get("eingehend")]
+    order += [near.get("ausgehend"), near.get("eingehend"), result.get("haEntitaeten")]
     return [s for s in order if s]
 
 

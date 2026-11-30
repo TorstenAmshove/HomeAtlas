@@ -486,6 +486,10 @@ Vorrang. Die Antwort trennt `sicher` (sendet laut Projekt) von `kannSenden` (nur
 Bedingungen, Skripte, Szenen, Dashboards und Empfänger sowie, wohin der Status geht; `depth` 1–4 (Standard 2, ungültig → Standard). Je Abschnitt
 höchstens 25 Einträge (`total`, `truncated`), insgesamt höchstens 12 000 Zeichen. Das Feld `hinweis` erklärt `?` genau einmal und nennt die Grenze
 (Logikfunktion und ETS-Parameter unbekannt). Ohne Graph kommt ein Hinweis. **[Muss]**
+Ist das Ziel ein Kanal oder Logikbaustein (z. B. eine DALI-Gruppe am Gateway), gelten die GAs, die er empfängt, als Schalt-GAs und die GAs, die er
+(nur) sendet, als Status-GAs; die an diese GAs gebundenen HA-Entitäten stehen in `haEntitaeten` und werden mit ihren Automationen, Skripten,
+Szenen und Dashboards wie bei einer Entität verfolgt. Das Ziel selbst erscheint nie als eigener Sender oder Empfänger. Andere Ziele (Gerät, GA,
+Automation, …) liefern ihre Nachbarn. **[Muss]**
 
 Mit `include_telegrams` (nur echter Boolean) werden zusätzlich **live** per `knx/query_telegrams` die letzten Telegramme auf den GAs der Kette abgefragt:
 je GA eine Abfrage (`destinations`, `limit` 5, `start_time` = jetzt − 10 Tage) über eine Verbindung, höchstens 6 GAs (Sender-GAs zuerst) und 30
@@ -500,6 +504,10 @@ Die Form von `knx/query_telegrams` ist aus dem Home-Assistant-Quellcode 2026.11.
 #### Szenario: Wer schaltet die Deckenlampe
 - **WENN** das LLM `explain_links` mit `query=light.decke` ruft
 - **DANN** nennt die Antwort die sendenden Kanäle (Taster), den Aktorkanal, Automationen/Skripte/Szenen mit Aktion darauf samt Auslösern und die Empfänger des Status
+
+#### Szenario: Wer schaltet einen Aktorkanal
+- **WENN** der Name einen Kanal trifft (z. B. „100 Spots“ an einem DALI-Gateway)
+- **DANN** nennt die Antwort die Taster auf seinen Schalt-GAs, die gebundenen HA-Entitäten und die Automationen/Skripte/Szenen/Dashboards darauf
 
 #### Szenario: Mehrdeutiger Name
 - **WENN** der Name mehrere Knoten trifft
