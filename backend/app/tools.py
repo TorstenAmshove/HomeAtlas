@@ -853,6 +853,25 @@ async def _dispatch_knx(args: dict) -> object:
     return result
 
 
+def _telegram_age(stamp: str, now: datetime | None = None) -> str:
+    """"vor 46 min" / "vor 3 h" / "vor 2 Tagen", computed here so the model does not have to do time
+    arithmetic across time zones (live on #274 it called 46 minutes "about a minute"). "" if unparsable."""
+    try:
+        then = datetime.fromisoformat(str(stamp))
+    except ValueError:
+        return ""
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=timezone.utc)
+    seconds = max(0, int(((now or datetime.now(timezone.utc)) - then).total_seconds()))
+    if seconds < 120:
+        return "vor 1 min" if seconds >= 60 else "vor weniger als 1 min"
+    if seconds < 2 * 3600:
+        return f"vor {seconds // 60} min"
+    if seconds < 2 * 86400:
+        return f"vor {seconds // 3600} h"
+    return f"vor {seconds // 86400} Tagen"
+
+
 async def _knx_telegrams(graph: dict, gas: list[dict], account_id: str) -> dict:
     """Live telegrams for the chain's GAs; a failure leaves the graph part valid (`telegramsError`)."""
     if not gas:
@@ -868,9 +887,12 @@ async def _knx_telegrams(graph: dict, gas: list[dict], account_id: str) -> dict:
         who = knx_explain.resolve_sender(graph, row["absender"], row["ga"])
         name = (" / ".join(who["kanaele"]) if who and who["kanaele"]  # a channel summary already names the device
                 else who["geraet"] if who else row["absenderName"])
-        rows.append({**row, "absenderName": name})
+        rows.append({**row, "absenderName": name, "vor": _telegram_age(row["zeit"])})
     out: dict = {"telegramme": {"items": rows, "truncated": found["truncated"],
-                                "hinweis": "Nur die letzten Telegramme (HA hält etwa 10 Tage); nichts davon wird gespeichert."}}
+                                "hinweis": ("Nur die letzten Telegramme (HA hält etwa 10 Tage); nichts davon wird gespeichert. "
+                                            "`vor` ist von HomeAtlas berechnet: für Zeitangaben nutzen, nicht selbst rechnen. "
+                                            "'vom KNX-Bus' heißt nur: ein Gerät am Bus hat gesendet. Ob Taster, "
+                                            "Präsenzmelder oder Logik, steht allein im absenderName; nicht raten.")}}
     if found["errors"]:
         out["telegramsError"] = " ".join(found["errors"])
     return out

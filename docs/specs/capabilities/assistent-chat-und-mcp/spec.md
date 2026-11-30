@@ -497,7 +497,8 @@ Mit `include_telegrams` (nur echter Boolean) werden zusätzlich **live** per `kn
 je GA eine Abfrage (`destinations`, `limit` 5, `start_time` = jetzt − 10 Tage) über eine Verbindung, höchstens 6 GAs (Sender-GAs zuerst) und 30
 Telegramme, Werte auf 80 Zeichen gekürzt und geschwärzt (`GroupValueRead` ohne Wert, leer). Richtung `Outgoing` heißt bei einem Schreibtelegramm
 „Home Assistant selbst“ (Automation/Skript/Dashboard), bei `GroupValueRead` „Home Assistant fragt den Status ab“ (keine Schaltung) und bei
-`GroupValueResponse` „Home Assistant beantwortet eine Statusabfrage“. Der Absender wird über die physikalische
+`GroupValueResponse` „Home Assistant beantwortet eine Statusabfrage“. Jedes Telegramm trägt das von HomeAtlas berechnete Alter `vor`
+(„vor 46 min“, „vor 4 h“, „vor 6 Tagen“), damit das Modell nicht über Zeitzonen rechnet. Der Absender wird über die physikalische
 Adresse auf Gerät und Kanal des Graphen aufgelöst, sonst gilt der Name von Home Assistant. Das Konto kommt nur über den Opt-in „Zum Auslesen verwenden“
 (`accountId` bei mehreren); ein Fehler dort lässt den Graphteil gültig (`telegramsError`). Telegramme werden **nie** im Graphen oder einer eigenen
 Tabelle gespeichert; als Teil eines Chat-Ergebnisses stehen sie wie die HA-Logbuch-Ergebnisse in der Chat-Historie. **[Muss]**

@@ -107,6 +107,7 @@ def test_telegrams_nothing_is_stored(temp_db, monkeypatch):
     before = _dump(db.DB_PATH)
     out = _call({"query": "light.decke", "include_telegrams": True})
     assert out["telegramme"]["items"][0]["wert"] == "True"
+    assert out["telegramme"]["items"][0]["vor"].startswith("vor ")
     assert seen["addresses"] == ["1/1/1", "1/1/2"]  # sender GAs first, then status GAs
     assert _dump(db.DB_PATH) == before  # incl. knxGraphVersions; only the chat history may hold a result
     assert len(db.list_graph_versions()) == 1
@@ -195,3 +196,14 @@ def test_knx_explain_imports_no_source_modules():
     assert not flat & {"probe_auth", "db", "unifi_live", "proxmox_live", "docker_probe", "switch_admin", "knx_graph",
                        "tools", "crypto"}
     assert not [n for n in flat if n.endswith("_admin")]
+
+
+def test_telegram_age_computed_across_time_zones():
+    # live on #274: the model called a telegram from 46 minutes ago "about a minute"
+    from datetime import datetime, timezone
+    now = datetime(2026, 11, 30, 5, 28, tzinfo=timezone.utc)  # 06:28 local (+01:00)
+    assert tools._telegram_age("2026-11-30T05:42:00+01:00", now) == "vor 46 min"
+    assert tools._telegram_age("2026-11-30T02:07:00+01:00", now) == "vor 4 h"
+    assert tools._telegram_age("2026-11-24T03:04:59+01:00", now) == "vor 6 Tagen"
+    assert tools._telegram_age("2026-11-30T06:27:30+01:00", now) == "vor weniger als 1 min"
+    assert tools._telegram_age("kaputt", now) == ""
