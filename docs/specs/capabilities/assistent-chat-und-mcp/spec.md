@@ -503,7 +503,8 @@ steht nicht in `sicher`/`kannSenden`, sondern im eigenen Abschnitt `logikEingaen
 Eingang, schaltet das Ziel nicht direkt“ und `sendet` (`sicher` oder `kannSenden`). Erreicht derselbe Baustein das Ziel auch direkt oder
 über eine Zusatz-GA, steht er nur bei den Sendern. Wird die Antwort zu lang, wird `logikEingaenge` zuerst
 gekürzt. Richtung und Wirkung stehen so direkt am Eintrag, weil das Modell sie aus dem `hinweis` allein verwechselt hat (live auf #284).
-Ein Sender, der direkt auf der Entitäts-GA und zusätzlich auf einer Zusatz-GA sendet, erscheint einmal ohne `ueber`. Der `hinweis` erklärt „Zusatz-GA“ genau dann, wenn es welche gibt: Der Eintrag sendet auf diese GA, und ein Schreibtelegramm
+Ein Sender, der direkt auf der Entitäts-GA und zusätzlich auf einer Zusatz-GA sendet, erscheint einmal ohne `ueber`.
+Der `hinweis` erklärt „Zusatz-GA“ genau dann, wenn es welche gibt: Der Eintrag sendet auf diese GA, und ein Schreibtelegramm
 darauf erreicht auch das Ziel. Er sagt außerdem immer, dass `logikEingaenge` nur auf einen Eingang des Logikbausteins
 senden, nicht auf das Ziel. Die Aktorbox selbst zählt nicht als Sender ihrer Zusatz-GA.
 Die Telegramm-GAs stehen in der Reihenfolge direkte GAs, Zusatz-GAs, Status-GAs. Bei direkten und Zusatz-GAs kommen zuerst die mit einem
