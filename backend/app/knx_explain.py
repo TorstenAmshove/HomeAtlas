@@ -39,10 +39,18 @@ _LIMIT_NOTE = ("Grenze: Die Logikfunktion selbst und ETS-Parameter sind nicht be
                "(`include_telegrams`).")
 _NO_CHAIN_NOTE = "Für dieses Ziel kennt der Graph keine Verknüpfung."
 _HINWEIS = f"{_UNKNOWN_NOTE} {_LIMIT_NOTE}"
+_UNLINKED_CHANNEL_NOTE = ("Dieser Kanal hat im Projekt keine Gruppenadresse. Das ist z. B. ein einzelnes DALI-EVG, das über "
+                          "eine DALI-Gruppe des Gateways geschaltet wird: nach dem Gruppennamen suchen und den "
+                          "Nutzer nicht auf fehlende Verknüpfungen in der ETS hinweisen.")
 
 
 def _norm(text: object) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip().lower()
+
+
+def _loose(text: object) -> str:
+    """For the substring stage: `_` counts as a space, so "100 Spots" finds `light.100_spots`."""
+    return _norm(str(text or "").replace("_", " "))
 
 
 class _Index:
@@ -76,6 +84,11 @@ def _ref(node: dict) -> dict:
     return {"nodeId": node["id"], "typ": node["type"], "label": node["label"]}
 
 
+def index_edges(graph: dict) -> list[dict]:
+    """Edges that carry meaning for a lookup: everything but the device -> channel `contains`."""
+    return [e for e in graph.get("edges") or [] if e["type"] != "contains"]
+
+
 # --- resolve -------------------------------------------------------------------------------------
 
 def resolve(graph: dict, query: str = "", node_id: str = "") -> dict:
@@ -99,14 +112,18 @@ def resolve(graph: dict, query: str = "", node_id: str = "") -> dict:
         attrs = n["attrs"]
         return needle in (_norm(attrs.get("entityId")), _norm(attrs.get("address")) if n["type"] in ("ga", "device") else "")
 
+    loose = _loose(query)
     stages = (exact_id, lambda n: _norm(n["label"]) == needle,
-              lambda n: needle in _norm(n["label"]) or needle in _norm(n["attrs"].get("entityId")))
+              lambda n: loose in _loose(n["label"]) or loose in _loose(n["attrs"].get("entityId")))
+    linked = {e["src"] for e in index_edges(graph)} | {e["dst"] for e in index_edges(graph)}
     for stage in stages:
         hits = [n for n in pool if stage(n)]
         if len(hits) == 1:
             return {"node": hits[0]}
         if hits:
-            hits.sort(key=lambda n: (SEARCHABLE_TYPES.index(n["type"]), n["label"].lower(), n["id"]))
+            # nodes with links first: an unlinked one (a single DALI ballast) can explain nothing
+            hits.sort(key=lambda n: (n["id"] not in linked, SEARCHABLE_TYPES.index(n["type"]), n["label"].lower(),
+                                     n["id"]))
             return {"candidates": [_ref(n) for n in hits[:CANDIDATES_MAX]], "total": len(hits),
                     "note": "Mehrere Treffer, bitte einen auswählen (nodeId) statt zu raten."}
     return {"error": f"Nichts gefunden zu '{str(query)[:80]}'."}
@@ -308,6 +325,8 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
     hinweis = _HINWEIS
     if not any(lists.values()) and not result.get("haEntitaeten", {}).get("total"):
         hinweis = f"{_NO_CHAIN_NOTE} {hinweis}"
+        if node["type"] == "channel" and not switch and not state:
+            hinweis = f"{_UNLINKED_CHANNEL_NOTE} {hinweis}"
     result["hinweis"] = hinweis
     gas = [{"address": a, "label": send_gas[a]["label"], "rolle": "sender"} for a in sorted(send_gas)]
     gas += [{"address": a, "label": status_gas[a]["label"], "rolle": "status"} for a in sorted(status_gas)

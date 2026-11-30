@@ -481,14 +481,16 @@ Quelle: `backend/app/tools.py` (`_dispatch_ha_read`), `backend/app/probe_auth.py
 Das System MUSS dem Assistenten (jede Rolle, jeder MCP-Client) das nur lesende Werkzeug `explain_links` anbieten ([ADR-0029](../../../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md)). Es liest den
 **gespeicherten** Graphen (Kanalansicht) über das reine Modul `knx_explain.py` (kein Netz, keine DB, kein Quellmodul). Einstieg: `entity_id`, Name,
 GA-Adresse/-Name, physikalische Adresse/Gerätename, Name einer Automation/eines Skripts/einer Szene oder ETS-Funktion; stufenweise (exakte Kennung,
-exakter Name, Teilstring), bei mehreren Treffern eine Kandidatenliste (höchstens 10, mit `total`), nie geraten; `nodeId` wählt aus der Liste und hat
+exakter Name, Teilstring; im Teilstring zählt `_` als Leerzeichen), bei mehreren Treffern eine Kandidatenliste (höchstens 10,
+mit `total`, Knoten mit Verknüpfungen zuerst), nie geraten; `nodeId` wählt aus der Liste und hat
 Vorrang. Die Antwort trennt `sicher` (sendet laut Projekt) von `kannSenden` (nur Schreib- und Übertragen-Flag), liefert Automationen mit Auslösern und
 Bedingungen, Skripte, Szenen, Dashboards und Empfänger sowie, wohin der Status geht; `depth` 1–4 (Standard 2, ungültig → Standard). Je Abschnitt
 höchstens 25 Einträge (`total`, `truncated`), insgesamt höchstens 12 000 Zeichen. Das Feld `hinweis` erklärt `?` genau einmal und nennt die Grenze
 (Logikfunktion und ETS-Parameter unbekannt). Ohne Graph kommt ein Hinweis. **[Muss]**
 Ist das Ziel ein Kanal oder Logikbaustein (z. B. eine DALI-Gruppe am Gateway), gelten die GAs, die er empfängt, als Schalt-GAs und die GAs, die er
 (nur) sendet, als Status-GAs; die an diese GAs gebundenen HA-Entitäten stehen in `haEntitaeten` und werden mit ihren Automationen, Skripten,
-Szenen und Dashboards wie bei einer Entität verfolgt. Das Ziel selbst erscheint nie als eigener Sender oder Empfänger. Andere Ziele (Gerät, GA,
+Szenen und Dashboards wie bei einer Entität verfolgt. Das Ziel selbst erscheint nie als eigener Sender oder Empfänger. Ein Kanal ohne
+jede Gruppenadresse (z. B. ein einzelnes DALI-EVG) bekommt im `hinweis` den Rat, nach der DALI-Gruppe zu suchen. Andere Ziele (Gerät, GA,
 Automation, …) liefern ihre Nachbarn. **[Muss]**
 
 Mit `include_telegrams` (nur echter Boolean) werden zusätzlich **live** per `knx/query_telegrams` die letzten Telegramme auf den GAs der Kette abgefragt:

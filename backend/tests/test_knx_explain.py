@@ -48,6 +48,18 @@ def test_ambiguous_name_returns_candidates():
     assert found["total"] == len(found["candidates"]) and "node" not in found
 
 
+def test_linked_candidates_first_and_underscore_matches_space():
+    # live on #274: "100 Spots" hit only the unlinked DALI ballast "EVG1, 100 Spots"
+    src = sources()
+    src["project"]["devices"]["1.1.2"]["channels"]["CH-17"] = {"name": "EVG1, Decke", "number": 17}
+    g = _view(src)
+    found = x.resolve(g, "ecke")  # substring stage: entity, GAs, the EVG channel
+    assert found["candidates"][-1]["nodeId"] == "ch:1.1.2/CH-17"  # the unlinked channel last
+    assert x.resolve(_view(_rich()), "binary sensor.pm")["node"]["id"] == "ent:binary_sensor.pm"
+    out = x.explain(g, x.resolve(g, node_id="ch:1.1.2/CH-17")["node"])
+    assert "DALI-Gruppe" in out["hinweis"] and out["hinweis"].count("`?`") == 1
+
+
 def test_candidates_capped_at_10_with_total():
     src = sources()
     for i in range(14):
