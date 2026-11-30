@@ -498,17 +498,23 @@ KO reicht nicht, denn es sagt nichts über die Richtung: Die Zentral-GA schaltet
 Zentral-GA schaltet. Empfänger, die auch senden dürfen (z. B. ein Taster, der den Status mithört), zählen dabei nicht, ebenso Kanten,
 die solche KOs mit anderen zusammenfassen. Andere KOs desselben Kanals (Sperr-, Farbtemperaturobjekt) begründen keine Zusatz-GA; fehlt
 `viaKo` an der Kante, gibt es keine. Sender auf einer Zusatz-GA stehen im selben Abschnitt (`sicher`/`kannSenden`) mit `ueber` „Zusatz-GA
-<Adresse> am Kanal „…“: sendet darauf, erreicht damit auch das Ziel“. Sender auf dem Eingang eines Logikbausteins tragen „Logik <Name>:
-sendet nur auf deren Eingang, schaltet das Ziel nicht direkt“. Richtung und Wirkung stehen so direkt am Eintrag, weil das Modell sie aus
-dem `hinweis` allein verwechselt hat (live auf #284). Ein Sender, der direkt auf der Entitäts-GA und zusätzlich auf einer Zusatz-GA sendet, erscheint einmal ohne
-`ueber`. Der `hinweis` erklärt „Zusatz-GA“ genau dann, wenn es welche gibt: Der Eintrag sendet auf diese GA, und ein Schreibtelegramm
-darauf erreicht auch das Ziel. Er sagt außerdem immer, dass ein Eintrag mit `ueber` „Logik …“ auf einen Eingang des Logikbausteins
-sendet, nicht auf das Ziel. Die Aktorbox selbst zählt nicht als Sender ihrer Zusatz-GA.
-Die Telegramm-GAs stehen in der Reihenfolge direkte Sender-GAs, Zusatz-GAs mit mindestens einem anderen Sender als der Aktorbox,
-Status-GAs. **[Muss]**
+<Adresse> am Kanal „…“: sendet darauf, erreicht damit auch das Ziel“. Wer nur auf den Eingang eines Logikbausteins sendet,
+steht nicht in `sicher`/`kannSenden`, sondern im eigenen Abschnitt `logikEingaenge`: mit `ueber` „Logik <Name>: sendet nur auf deren
+Eingang, schaltet das Ziel nicht direkt“ und `sendet` (`sicher` oder `kannSenden`). Erreicht derselbe Baustein das Ziel auch direkt oder
+über eine Zusatz-GA, steht er nur bei den Sendern. Wird die Antwort zu lang, wird `logikEingaenge` zuerst
+gekürzt. Richtung und Wirkung stehen so direkt am Eintrag, weil das Modell sie aus dem `hinweis` allein verwechselt hat (live auf #284).
+Ein Sender, der direkt auf der Entitäts-GA und zusätzlich auf einer Zusatz-GA sendet, erscheint einmal ohne `ueber`.
+Der `hinweis` erklärt „Zusatz-GA“ genau dann, wenn es welche gibt: Der Eintrag sendet auf diese GA, und ein Schreibtelegramm
+darauf erreicht auch das Ziel. Er sagt außerdem immer, dass `logikEingaenge` nur auf einen Eingang des Logikbausteins
+senden, nicht auf das Ziel. Die Aktorbox selbst zählt nicht als Sender ihrer Zusatz-GA.
+Die Telegramm-GAs stehen in der Reihenfolge direkte GAs, Zusatz-GAs, Status-GAs. Bei direkten und Zusatz-GAs kommen zuerst die mit einem
+Sender im ETS-Projekt (bei Zusatz-GAs: einem anderen als der Aktorbox), dann die, auf denen nur Home Assistant senden kann (Bindung an
+eine HA-Entität mit Rolle `switch`/`unknown`). Das ETS-Projekt kennt Home Assistant nicht als Sender; ohne diese GAs fehlten dessen
+Schaltbefehle. Das gilt auch für Kanäle und Logikbausteine. GAs ohne beides werden nicht abgefragt; ist keine übrig, nennt
+`telegramsError` genau das. **[Muss]**
 
 Mit `include_telegrams` (nur echter Boolean) werden zusätzlich **live** per `knx/query_telegrams` die letzten Telegramme auf den GAs der Kette abgefragt:
-je GA eine Abfrage (`destinations`, `limit` 5, `start_time` = jetzt − 10 Tage) über eine Verbindung, höchstens 6 GAs (Sender-GAs zuerst) und 30
+je GA eine Abfrage (`destinations`, `limit` 5, `start_time` = jetzt − 10 Tage) über eine Verbindung, höchstens 6 GAs (Reihenfolge siehe oben) und 30
 Telegramme, Werte auf 80 Zeichen gekürzt und geschwärzt (`GroupValueRead` ohne Wert, leer). Richtung `Outgoing` heißt bei einem Schreibtelegramm
 „Home Assistant selbst“ (Automation/Skript/Dashboard), bei `GroupValueRead` „Home Assistant fragt den Status ab“ (keine Schaltung) und bei
 `GroupValueResponse` „Home Assistant beantwortet eine Statusabfrage“. Jedes Telegramm trägt das von HomeAtlas berechnete Alter `vor`
@@ -530,6 +536,14 @@ Die Form von `knx/query_telegrams` ist aus dem Home-Assistant-Quellcode 2026.11.
 #### Szenario: Wer schaltet eine Entität mit Zentral-Aus
 - **WENN** das Schalt-KO des Aktors neben der GA der Entität eine Zentral-GA empfängt, auf der ein Logikbaustein sendet
 - **DANN** nennt die Antwort über die Entität auch diesen Baustein, mit `ueber` „Zusatz-GA …“, aber keinen Sender auf GAs anderer KOs des Kanals
+
+#### Szenario: Eingang eines Logikbausteins
+- **WENN** ein Aktorkanal nur auf den Eingang der Logik sendet, die das Ziel schaltet
+- **DANN** steht er in `logikEingaenge` und nicht bei den Sendern
+
+#### Szenario: Home Assistant schaltet über eine GA ohne ETS-Sender
+- **WENN** laut ETS-Projekt niemand auf der Schalt-GA einer Entität sendet und `include_telegrams` gesetzt ist
+- **DANN** werden die Telegramme dieser GA trotzdem abgefragt
 
 #### Szenario: Zentral-Entität
 - **WENN** eine Entität an einer Zentral-GA hängt, die mehrere Lampen-KOs empfangen, und jede Lampe eine eigene Schalt-GA hat
