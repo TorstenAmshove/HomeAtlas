@@ -14,7 +14,7 @@ def _go(monkeypatch, result):
         return result
     monkeypatch.setattr(probe_auth, "ha_read_knx_sources", fake)
     logs: list[str] = []
-    warnings = asyncio.run(pipeline._read_knx_graph(logs.append))
+    warnings = asyncio.run(pipeline.read_knx_graph(logs.append))["warnings"]
     return warnings, logs, calls
 
 
@@ -82,3 +82,28 @@ def test_second_scan_unchanged_no_new_version(temp_db, monkeypatch):
     assert "neue Version" in logs[-1]
     _, logs, _ = _go(monkeypatch, ok)
     assert "unverändert" in logs[-1] and len(db.list_graph_versions()) == 1
+
+
+def test_read_knx_graph_result_flags(temp_db, monkeypatch):
+    _ha(temp_db)
+    ok = {"ok": True, "available": True, "error": "", "warnings": [], "sources": sources()}
+
+    async def fake(url, account):
+        return ok
+    monkeypatch.setattr(probe_auth, "ha_read_knx_sources", fake)
+    first = asyncio.run(pipeline.read_knx_graph(lambda _l: None))
+    second = asyncio.run(pipeline.read_knx_graph(lambda _l: None))
+    assert (first["changed"], first["available"]) == (True, True)
+    assert (second["changed"], second["available"]) == (False, True)
+
+
+def test_note_survives_second_scan(temp_db, monkeypatch):
+    _ha(temp_db)
+    ok = {"ok": True, "available": True, "error": "", "warnings": [], "sources": sources()}
+    _go(monkeypatch, ok)
+    db.set_knx_note("logic:1.1.1/CH-9", "UND aus Präsenz und Dämmerung, 5 min Nachlauf")
+    changed = sources()
+    changed["base"]["project_info"]["last_modified"] = "2026-12-01T00:00:00Z"
+    _go(monkeypatch, {**ok, "sources": changed})  # a real second version
+    assert len(db.list_graph_versions()) == 2
+    assert db.list_knx_notes() == {"logic:1.1.1/CH-9": "UND aus Präsenz und Dämmerung, 5 min Nachlauf"}

@@ -54,3 +54,128 @@ def test_detail_ko_vs_channel(client):
     assert not [n for n in by_channel["nodes"] if n["type"] == "ko"]
     assert [n for n in by_ko["nodes"] if n["type"] == "ko"]
     assert by_ko["meta"]["xknxprojectVersion"] == "3.10.0"
+
+
+# --- notes and refresh (#275) --------------------------------------------------------------------
+
+def _as(role):
+    main.app.dependency_overrides[main.current_user] = lambda: {"role": role, "username": "u"}
+
+
+def test_notes_member_can_read_not_write(client):
+    _store()
+    _as(auth.ROLE_ADMIN)
+    assert client.put("/api/knx/notes", json={"nodeId": "logic:1.1.1/CH-9", "note": "Hallo"}).status_code == 200
+    _as(auth.ROLE_MEMBER)
+    got = client.get("/api/knx/notes")
+    assert got.status_code == 200 and got.json() == {"logic:1.1.1/CH-9": {"note": "Hallo", "orphaned": False}}
+    assert client.put("/api/knx/notes", json={"nodeId": "logic:1.1.1/CH-9", "note": "x"}).status_code == 403
+    assert db.list_knx_notes() == {"logic:1.1.1/CH-9": "Hallo"}
+
+
+def test_notes_unauthenticated_401(temp_db):
+    main.app.dependency_overrides.clear()
+    c = TestClient(main.app)
+    assert c.get("/api/knx/notes").status_code == 401
+    assert c.put("/api/knx/notes", json={"nodeId": "a", "note": "b"}).status_code == 401
+    assert c.post("/api/knx/refresh").status_code == 401
+
+
+def test_note_unknown_node_404(client):
+    _store()
+    _as(auth.ROLE_ADMIN)
+    assert client.put("/api/knx/notes", json={"nodeId": "logic:9.9.9/CH-1", "note": "x"}).status_code == 404
+
+
+def test_note_no_graph_404(client):
+    _as(auth.ROLE_ADMIN)
+    assert client.put("/api/knx/notes", json={"nodeId": "logic:1.1.1/CH-9", "note": "x"}).status_code == 404
+
+
+def test_note_on_ko_rejected_404(client):
+    _store()
+    _as(auth.ROLE_ADMIN)
+    ko = next(n["id"] for n in db.get_graph()["graph"]["nodes"] if n["type"] == "ko")
+    assert client.put("/api/knx/notes", json={"nodeId": ko, "note": "x"}).status_code == 404
+    assert db.list_knx_notes() == {}
+
+
+def test_note_too_long_422(client):
+    _store()
+    _as(auth.ROLE_ADMIN)
+    body = {"nodeId": "logic:1.1.1/CH-9", "note": "a" * 1001}
+    assert client.put("/api/knx/notes", json=body).status_code == 422
+    assert client.put("/api/knx/notes", json={**body, "note": "a" * 1000}).status_code == 200
+
+
+def test_note_blank_deletes_even_when_orphaned(client):
+    _as(auth.ROLE_ADMIN)
+    db.set_knx_note("logic:gone/CH-1", "alt")
+    _store()
+    assert client.get("/api/knx/notes").json()["logic:gone/CH-1"]["orphaned"] is True
+    assert client.put("/api/knx/notes", json={"nodeId": "logic:gone/CH-1", "note": ""}).status_code == 200
+    assert db.list_knx_notes() == {}
+
+
+def test_graph_route_includes_notes(client):
+    _store()
+    db.set_knx_note("logic:1.1.1/CH-9", "z\n" + "y" * 300)
+    for detail in ("channel", "ko"):
+        nodes = client.get(f"/api/knx/graph?detail={detail}").json()["nodes"]
+        assert next(n for n in nodes if n["id"] == "logic:1.1.1/CH-9")["attrs"]["note"] == "z\n" + "y" * 300
+
+
+def _fake_read(monkeypatch, result):
+    from app import pipeline
+
+    async def fake(log):
+        return result
+    monkeypatch.setattr(pipeline, "read_knx_graph", fake)
+
+
+def test_refresh_admin_only(client, monkeypatch):
+    _fake_read(monkeypatch, {"changed": True, "available": True, "warnings": []})
+    assert client.post("/api/knx/refresh").status_code == 403
+    _as(auth.ROLE_ADMIN)
+    resp = client.post("/api/knx/refresh")
+    assert resp.status_code == 200 and resp.json() == {"changed": True, "available": True, "warnings": []}
+
+
+def test_refresh_no_account_returns_available_false(client):
+    _as(auth.ROLE_ADMIN)
+    assert client.post("/api/knx/refresh").json() == {"changed": False, "available": False, "warnings": []}
+
+
+def test_refresh_read_error_returns_warnings(client, monkeypatch):
+    _as(auth.ROLE_ADMIN)
+    _fake_read(monkeypatch, {"changed": False, "available": False, "warnings": ["KNX-Verknüpfungen (HA): weg"]})
+    resp = client.post("/api/knx/refresh")
+    assert resp.status_code == 200 and resp.json()["warnings"] == ["KNX-Verknüpfungen (HA): weg"]
+
+
+def test_refresh_conflict_while_scan_running_409(client, monkeypatch):
+    _as(auth.ROLE_ADMIN)
+    _fake_read(monkeypatch, {"changed": True, "available": True, "warnings": []})
+    monkeypatch.setattr(db, "running_scan", lambda: {"id": "s"})
+    assert client.post("/api/knx/refresh").status_code == 409
+
+
+def test_put_then_scan_then_explain_links(client, monkeypatch):
+    import asyncio
+    import json
+    from app import probe_auth, tools
+    _store()
+    _as(auth.ROLE_ADMIN)
+    assert client.put("/api/knx/notes", json={"nodeId": "logic:1.1.1/CH-9", "note": "5 min Nachlauf"}).status_code == 200
+    account = db.create_account({"category": "homeassistant", "label": "HA", "url": "http://ha:8123",
+                                 "username": "", "secret": "tok"})
+    db.update_account(account["id"], {"allowProbe": 1})
+    changed = sources()
+    changed["base"]["project_info"]["last_modified"] = "2026-12-01T00:00:00Z"
+
+    async def fake(url, acc):
+        return {"ok": True, "available": True, "error": "", "warnings": [], "sources": changed}
+    monkeypatch.setattr(probe_auth, "ha_read_knx_sources", fake)
+    assert client.post("/api/knx/refresh").json()["changed"] is True
+    out = json.loads(asyncio.run(tools.dispatch("explain_links", {"query": "x", "nodeId": "logic:1.1.1/CH-9"})))
+    assert out["ziel"]["notiz"] == "5 min Nachlauf"

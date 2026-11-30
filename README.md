@@ -268,6 +268,13 @@ Zugriffstoken bleibt auf dem Server. Der Home-Assistant-Zugang braucht den Haken
 verwenden“ (gilt auch für `list_switches` und `set_switch`; ohne Haken meldet der Assistent das und fasst den
 Zugang nicht an). Die Abfragen stehen allen Rollen und MCP-Clients offen.
 
+**Manuelle Notizen am KNX-Graphen.** Ein Admin kann an Knoten des Verknüpfungsgraphen (v. a. Logikbausteinen) eine
+Notiz pflegen (`PUT /api/knx/notes`, höchstens 1000 Zeichen); sie liegt in einer eigenen Tabelle, überlebt jeden Scan
+und ändert keine Graph-Version. Mitglieder, der Assistent und MCP-Clients lesen sie (der Assistent kennzeichnet sie als
+„manuelle Notiz“, eine Einordnungshilfe und **kein sicherer Schutz vor Prompt-Injection**). Bitte keine Passwörter
+eintragen; die Schwärzung kennt nur bekannte Muster. „Verknüpfungen neu einlesen“ (`POST /api/knx/refresh`, nur Admin)
+baut den Graphen direkt nach einem ETS-Upload ohne Netzwerk-Scan neu (ADR-0030). Die Oberfläche dafür folgt.
+
 **UniFi live lesen.** Der Assistent kann Live-Werte vom UniFi-Controller abfragen: eines verbundenen
 Clients (Signal, Retries, Roaming, Access Point; `get_unifi_client`), eines UniFi-Geräts (Last, Uplink,
 Port-Fehler; `get_unifi_device`), von WAN/LAN und Firewall-Zusammenfassung (`get_unifi_network`) sowie

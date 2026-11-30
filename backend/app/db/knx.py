@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 
+from ..knx_notes import NOTE_MAX, clean_note
 from ._core import _conn, _dump, _new_id, _now, _row, _rows
 
 _KNX_VERSION_KEEP = 20
@@ -68,3 +69,28 @@ def list_graph_versions() -> list[dict]:
         return _rows(conn.execute(
             "SELECT id, createdAt, nodeCount, edgeCount, contentHash FROM knxGraphVersions "
             "ORDER BY createdAt DESC, rowid DESC"))
+
+
+def set_knx_note(node_id: str, note: str) -> str:
+    """Stores the manual note of a graph node (#275, ADR-0030); empty text deletes it. The note lives in its own
+    table, never in the graph JSON, so it is neither part of the content hash nor touched by a scan or by
+    `_KNX_VERSION_KEEP`. Returns the cleaned text; raises ValueError when it is longer than NOTE_MAX characters
+    (counted after cleaning)."""
+    text = clean_note(note)
+    if len(text) > NOTE_MAX:
+        raise ValueError(f"Die Notiz darf höchstens {NOTE_MAX} Zeichen lang sein.")
+    with _conn() as conn:
+        if not text:
+            conn.execute("DELETE FROM knxNotes WHERE nodeId = ?", (node_id,))
+        else:
+            conn.execute(
+                "INSERT INTO knxNotes(nodeId, note, updatedAt) VALUES(?,?,?) "
+                "ON CONFLICT(nodeId) DO UPDATE SET note = excluded.note, updatedAt = excluded.updatedAt",
+                (node_id, text, _now()))
+    return text
+
+
+def list_knx_notes() -> dict[str, str]:
+    """{nodeId: note}, including notes whose node is not in the newest graph (orphaned, kept on purpose)."""
+    with _conn() as conn:
+        return {r["nodeId"]: r["note"] for r in conn.execute("SELECT nodeId, note FROM knxNotes ORDER BY nodeId")}

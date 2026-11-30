@@ -208,3 +208,22 @@ def test_telegram_age_computed_across_time_zones():
     assert tools._telegram_age("2026-11-24T03:04:59+01:00", now) == "vor 6 Tagen"
     assert tools._telegram_age("2026-11-30T06:27:30+01:00", now) == "vor weniger als 1 min"
     assert tools._telegram_age("kaputt", now) == ""
+
+
+def test_explain_links_returns_admin_note(temp_db):
+    _store(temp_db)
+    long_note = ("Zeile\n" + "x" * 90 + "\n") * 10  # > 200 characters, newlines kept
+    db.set_knx_note("logic:1.1.1/CH-9", long_note)
+    out = _call({"query": "BE1 Kanal", "nodeId": "logic:1.1.1/CH-9"})
+    assert out["ziel"]["nodeId"] == "logic:1.1.1/CH-9"
+    assert out["ziel"]["notiz"] == long_note.strip() and "manuelle Notiz" in out["hinweis"]
+    assert len(json.dumps(out, ensure_ascii=False)) <= 12000
+
+
+def test_explain_links_note_of_1000_chars_stays_bounded(temp_db):
+    _store(temp_db)
+    db.set_knx_note("ga:1/1/1", "q" * 1000)
+    db.set_knx_note("ent:light.decke", "r" * 1000)
+    out = _call({"query": "light.decke"})
+    assert len(json.dumps(out, ensure_ascii=False)) <= 12000
+    assert out["ziel"]["notiz"] == "r" * 1000

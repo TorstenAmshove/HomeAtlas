@@ -1,8 +1,12 @@
 """KNX links graph (ADR-0028): read-only JSON for every signed-in role.
 
-The graph itself is built at scan time (`pipeline._read_knx_graph` -> `knx_graph.build_graph`) and
+The graph itself is built at scan time (`pipeline.read_knx_graph` -> `knx_graph.build_graph`) and
 stored versioned; these routes only serve it. The JSON is the interface for the assistant tool,
-the documentation chapter, the anomaly checks and the picture. The assistant reads the stored graph
+the documentation chapter, the anomaly checks and the picture. Manual notes on nodes (#275, ADR-0030) live in
+their own table: everyone signed in reads them (mixed into the graph by `knx_graph.apply_notes`), only an admin
+writes them. `POST /api/knx/refresh` re-reads the graph right after an ETS upload without a full scan; it ignores
+`scanUseCredentials` on purpose (an explicit admin action), but still uses only Home Assistant accounts released
+for reading (`allowProbe`), the same read-only path as the scan. The assistant reads the stored graph
 through `tools.explain_links` / `knx_explain.py` (ADR-0029), not through these routes. Imports no other
 route module."""
 from __future__ import annotations
@@ -10,9 +14,15 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
 
-from .. import db, knx_graph
-from ..deps import current_user
+from .. import db, knx_graph, pipeline
+from ..deps import current_user, require_admin
+from ..knx_notes import NOTE_MAX, clean_note
+
+# Node types an admin may annotate: boxes and entities, never single KOs (they fold into their channel).
+NOTE_TYPES = frozenset({"logic", "channel", "device", "room", "ga", "ha_entity", "automation", "script", "scene",
+                        "dashboard"})
 
 router = APIRouter()
 
@@ -25,7 +35,7 @@ async def get_knx_graph(detail: Literal["channel", "ko"] = "channel", version: s
         if version:
             raise HTTPException(404, "Unbekannte Version.")
         return {"available": False, "nodes": [], "edges": []}
-    graph = record["graph"]
+    graph = knx_graph.apply_notes(record["graph"], db.list_knx_notes())
     if detail == "channel":
         graph = knx_graph.collapse_channels(graph)
     return {"available": True, "versionId": record["id"], "createdAt": record["createdAt"],
@@ -35,3 +45,43 @@ async def get_knx_graph(detail: Literal["channel", "ko"] = "channel", version: s
 @router.get("/api/knx/graph/versions")
 async def list_knx_graph_versions(_: dict = Depends(current_user)) -> list[dict]:
     return db.list_graph_versions()
+
+
+class NoteBody(BaseModel):
+    nodeId: str = Field(min_length=1, max_length=200)
+    note: str = Field(max_length=5000)  # raw input; the limit of NOTE_MAX counts after cleaning
+
+
+@router.get("/api/knx/notes")
+async def list_knx_notes(_: dict = Depends(current_user)) -> dict:
+    """{nodeId: {note, orphaned}}; `orphaned` = the node is not in the newest graph (ETS changed address/channel)."""
+    record = db.get_graph()
+    present = {n["id"] for n in (record["graph"].get("nodes") or [])} if record else set()
+    return {node_id: {"note": note, "orphaned": node_id not in present}
+            for node_id, note in db.list_knx_notes().items()}
+
+
+@router.put("/api/knx/notes")
+async def put_knx_note(body: NoteBody, _: dict = Depends(require_admin)) -> dict:
+    """Saves (or, with empty text, deletes) the manual note of a node of the newest graph. An existing note of an
+    orphaned node can still be deleted. Does not regenerate the chapter: that happens on refresh or the next scan."""
+    text = clean_note(body.note)
+    if len(text) > NOTE_MAX:
+        raise HTTPException(422, f"Die Notiz darf höchstens {NOTE_MAX} Zeichen lang sein.")
+    if not (text == "" and body.nodeId in db.list_knx_notes()):
+        record = db.get_graph()
+        node = next((n for n in (record["graph"].get("nodes") or []) if n["id"] == body.nodeId), None) if record else None
+        if node is None or node["type"] not in NOTE_TYPES:
+            raise HTTPException(404, "Diesen Knoten gibt es im aktuellen Verknüpfungsgraphen nicht.")
+    db.set_knx_note(body.nodeId, text)
+    return {"nodeId": body.nodeId, "note": text}
+
+
+@router.post("/api/knx/refresh")
+async def refresh_knx(_: dict = Depends(require_admin)) -> dict:
+    """Rebuilds the graph now (after an ETS upload), without a network scan. A new version only on changed
+    content. 200 with `available: false` / `warnings` when Home Assistant is not reachable or has no project."""
+    if db.running_scan():
+        raise HTTPException(409, "Es läuft gerade ein Scan. Bitte danach erneut versuchen.")
+    result = await pipeline.read_knx_graph(lambda _line: None)
+    return {"changed": result["changed"], "available": result["available"], "warnings": result["warnings"]}

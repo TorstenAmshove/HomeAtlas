@@ -619,3 +619,60 @@ def test_logic_inputs_are_shortened_before_possible_senders():
     who = x.explain(g, _node(g, "light.decke"))["wer_schaltet"]
     assert len(who["logikEingaenge"]["items"]) < 25  # the answer was too long, something had to go
     assert len(who["kannSenden"]["items"]) == who["kannSenden"]["total"] == 5
+
+
+# --- manual notes (#275) -------------------------------------------------------------------------
+
+def _noted(notes):
+    return knx_graph.collapse_channels(knx_graph.apply_notes(knx_graph.build_graph(_rich()), notes))
+
+
+def _hint_count(out):
+    return out["hinweis"].count("manuelle Notiz")
+
+
+def test_explain_hint_marks_manual_note_once():
+    g = _noted({"ch:1.1.1/CH-4": "Taster Flur", "auto:automation.trig": "Auslöser-Notiz"})
+    out = x.explain(g, _node(g, "light.decke"))
+    sender = out["wer_schaltet"]["sicher"]["items"][0]
+    assert sender["notiz"] == "Taster Flur" and _hint_count(out) == 1
+    near = x.explain(g, _node(g, "1/1/1"))  # neighbours branch
+    assert _hint_count(near) == 1
+
+
+def test_explain_without_note_has_no_note_hint():
+    g = _noted({})
+    for query in ("light.decke", "1/1/1"):
+        assert "manuelle Notiz" not in x.explain(g, _node(g, query))["hinweis"]
+
+
+def test_note_hint_survives_bound_truncation():
+    src = _rich()
+    g = _noted({"ch:1.1.1/CH-4": "n" * 1000})
+    out = x.explain(g, _node(g, "light.decke"))
+    assert _hint_count(out) == 1 and len(json.dumps(out, ensure_ascii=False)) <= x._RESULT_MAX_CHARS
+    assert src  # fixture only
+
+
+def test_target_note_is_returned():
+    notes = {"ch:1.1.1/CH-4": "a", "dev:1.1.1": "b", "ga:1/1/1": "c", "ent:light.decke": "d"}
+    g = _noted(notes)
+    for query, nid in (("light.decke", "ent:light.decke"), ("1/1/1", "ga:1/1/1"), ("1.1.1", "dev:1.1.1")):
+        out = x.explain(g, _node(g, query))
+        assert out["ziel"]["notiz"] == notes[nid] and _hint_count(out) == 1
+    out = x.explain(g, x.resolve(g, node_id="ch:1.1.1/CH-4")["node"])
+    assert out["ziel"]["notiz"] == "a"
+
+
+def test_neighbour_note_is_returned():
+    g = _noted({"dev:1.1.1": "Gerät-Notiz", "ent:light.decke": "Entität-Notiz"})
+    out = x.explain(g, _node(g, "1/1/1"))
+    rows = out["nachbarn"]["eingehend"]["items"] + out["nachbarn"]["ausgehend"]["items"]
+    assert {r["notiz"] for r in rows if "notiz" in r} & {"Gerät-Notiz", "Entität-Notiz"}
+
+
+def test_hint_present_when_only_target_has_note():
+    g = _noted({"ga:1/1/2": "nur Ziel"})
+    out = x.explain(g, _node(g, "1/1/2"))
+    assert not any("notiz" in r for r in out["nachbarn"]["eingehend"]["items"] + out["nachbarn"]["ausgehend"]["items"])
+    assert out["ziel"]["notiz"] == "nur Ziel" and _hint_count(out) == 1

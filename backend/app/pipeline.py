@@ -187,15 +187,18 @@ async def _probe_with_credentials(log) -> tuple[int, list[str], dict[str, str]]:
     return probed, warnings, learned_arp
 
 
-async def _read_knx_graph(log) -> list[str]:
+async def read_knx_graph(log) -> dict:
     """Builds and stores the KNX links graph (ADR-0028) from the first released Home Assistant
-    account that has the KNX integration and an uploaded ETS project. Returns scan warnings.
+    account that has the KNX integration and an uploaded ETS project. Used by the scan and by the admin
+    button "Verknüpfungen neu einlesen" (#275). Returns {"warnings", "changed" (a new graph version
+    was stored), "available" (a graph was read from Home Assistant)}.
 
     Quiet by design: no HA account, no KNX integration or no project is just a log line; a real
     read failure is a scan warning only -- never a device error event, and the newest stored
     version stays untouched. Never raises.
     """
     warnings: list[str] = []
+    state = {"warnings": warnings, "changed": False, "available": False}
     try:
         accounts = [a for a in db.list_accounts(None)
                     if a.get("category") == "homeassistant" and a.get("allowProbe")]
@@ -213,13 +216,14 @@ async def _read_knx_graph(log) -> list[str]:
             saved = db.save_graph_if_changed(graph, account["id"])
             log(f"KNX-Verknüpfungen: {len(graph['nodes'])} Knoten, {len(graph['edges'])} Kanten, "
                 + ("neue Version" if saved["changed"] else "unverändert"))
-            return warnings
+            state.update(changed=bool(saved["changed"]), available=True)
+            return state
         log("KNX-Verknüpfungen: kein Home-Assistant-Zugang mit KNX-Projekt, übersprungen")
     except crypto.SecretUnreadable:
         warnings.append("KNX-Verknüpfungen: Secret nicht lesbar – übersprungen")
     except Exception as exc:  # noqa: BLE001 -- an optional feature must never fail the scan
         warnings.append(f"KNX-Verknüpfungen konnten nicht gelesen werden: {exc}")
-    return warnings
+    return state
 
 
 async def _learn_devices_from_arp(learned_arp: dict[str, str], log) -> int:
@@ -898,7 +902,7 @@ async def run_full_scan(scan_id: str) -> None:
 
         if settings.get("scanUseCredentials", True):
             progress("KNX-Verknüpfungen lesen", 95, None)
-            warnings += await _read_knx_graph(log)
+            warnings += (await read_knx_graph(log))["warnings"]
 
         progress("Dokumentation schreiben", 96, None)
         try:
