@@ -56,6 +56,31 @@ def require_admin(user: dict = Depends(current_user)) -> dict:
     return user
 
 
+async def reject_invalid_unicode(request: Request) -> None:
+    """Answers 422 if a JSON body holds a lone surrogate (e.g. the escape "\\ud800"): it cannot be
+    encoded as UTF-8, so SQLite, Fernet or the response would fail on it with a 500, possibly after
+    a partial write. One check for whole bodies instead of one per field: it also covers untyped
+    `dict` bodies, and unlike a pydantic error it never echoes the value, which may be a secret.
+    Included in main.py for every router except auth (which checks its own fields). Runs before the
+    login check, like the 422 for broken JSON."""
+    try:
+        pending = [await request.json()]
+    except (ValueError, RecursionError):
+        return  # no JSON; if the route needs a body, FastAPI rejects it
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending += item.keys()
+            pending += item.values()
+        elif isinstance(item, list):
+            pending += item
+        elif isinstance(item, str):
+            try:
+                item.encode()
+            except UnicodeEncodeError:
+                raise HTTPException(status_code=422, detail="Die Eingabe enthält ungültige Zeichen.") from None
+
+
 def _is_loopback(host: str | None) -> bool:
     if not host:
         return False
