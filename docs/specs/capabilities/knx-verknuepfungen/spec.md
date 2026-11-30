@@ -210,14 +210,27 @@ gespeichert. Fehlendes oder fehlerhaftes `group_ranges` ergibt kein Attribut und
 
 Test: `backend/tests/test_knx_graph.py::test_group_path_on_ga_nodes`, `::test_group_path_ignores_comment_and_range_bounds`, `::test_malformed_group_ranges_are_ignored`
 
-### Requirement: Kapitel „KNX & Verknüpfungen“
-Das System MUSS das Kapitel `knx-verknuepfungen` mit jedem Dokumentations-Lauf aus dem neuesten Graphen und den Notizen als
-Renderer-Ausgabe erzeugen (nie per LLM, auch bei `use_llm`): Räume nach Nummer, dann nach Name, „Zentral“ zuletzt; je Raum
-Entitäten (Sender sicher / kann senden, Automationen, Skripte, Szenen, Dashboards, Statusempfänger, Wirkort-Quelle,
-„verbaut in …“) und nicht gebundene GAs; danach „Logikbausteine“ (Gerät und Adresse) und „Weitere manuelle Notizen“. Notizen stehen
-immer geschwärzt darin. Namen und Notizen werden entschärft (Markdown, HTML), die Größe ist auf 60 000 Zeichen begrenzt (Kürzung
-zwischen Einträgen mit Hinweiszeile). Ohne Graph steht ein kurzer Hinweis. Kapitelnotiz und Ganzseiten-Überschreibung gelten wie
-bei anderen Kapiteln. **[Muss]**
+### Requirement: Kapitel „KNX & Verknüpfungen“ und Kapitel je Geschoss
+Das System MUSS mit jedem Dokumentations-Lauf aus dem neuesten Graphen und den Notizen als Renderer-Ausgabe (nie per LLM,
+auch bei `use_llm`) erzeugen:
+- die Übersicht `knx-verknuepfungen`: Liste der Geschoss-Kapitel, „Logikbausteine“ (Gerät und Adresse) und „Weitere
+  manuelle Notizen“;
+- je ETS-Geschoss mit Inhalt ein Kapitel `knx-<geschoss>` („KNX: <Geschossname>“); das Geschoss eines Raums kommt aus der
+  ETS-Gebäudestruktur (Raum liegt in Geschoss), nie aus dem Namen;
+- `knx-zentral-und-uebergreifend` für Mittelgruppen, „Zentral“ und Räume ohne Geschoss (eine Mittelgruppe „EG“ wird
+  nicht über den Namen einem Geschoss zugeordnet).
+
+In einem Geschoss-Kapitel: Räume nach Nummer, dann nach Name, „Zentral“ zuletzt. Je Raum steht die Wirkort-Quelle einmal
+unter der Überschrift (bei einem Eintrag nur, wenn sie davon abweicht), dann Entitäten (Sender sicher / kann senden,
+Automationen, Skripte, Szenen, Dashboards, Statusempfänger, „verbaut in …“) und nicht gebundene GAs; Entitäten ohne
+Verknüpfung und ohne Notiz stehen gesammelt in einer Zeile „Ohne Verknüpfung im Projekt“. Jede Notiz steht genau einmal
+vollständig als Zitat (an ihrer Entität bzw. GA, sonst in der Übersicht); wo der Knoten nur als Sender oder Empfänger
+vorkommt, verweist der Eintrag auf die Übersicht. Notizen stehen immer geschwärzt darin. Namen und Notizen werden
+entschärft (Markdown, HTML; in Code-Spans nichts, nur Backticks werden ersetzt). Jedes Kapitel ist auf 60 000 Zeichen
+begrenzt (Kürzung zwischen Einträgen mit Hinweiszeile). Ohne Graph steht in der Übersicht ein kurzer Hinweis, und es gibt
+keine Geschoss-Kapitel. Ein Geschoss-Kapitel, das der Graph nicht mehr liefert, wird entfernt, sofern es keinen eigenen
+Inhalt hat. Kapitelnotiz, Ganzseiten-Überschreibung und Zurücksetzen gelten für jedes dieser Kapitel wie bei anderen.
+**[Muss]**
 
 Test: `backend/tests/test_docs_knx.py`
 

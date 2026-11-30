@@ -17,7 +17,7 @@ Läuft als Docker-Container im eigenen Netz. Keine Cloud, keine Registrierung.
 |---|---|
 | **Selbstständige Erkennung** | Ping/ARP-Sweep, Portscan, Reverse-DNS, mDNS/Bonjour, UPnP/SSDP, HTTP-Banner und Docker-API — fünf unabhängige Quellen, weil keine davon allein alles sieht |
 | **Container-Namen & Compose-Stacks** | Docker-Container heißen `<service> · <projekt>` (z. B. `postgres · immich`); die Geräteliste gruppiert sie nach Compose-Projekt (einklappbar, mit Projekt-Filter), die Dokumentation zeigt eine Überschrift je Stack. Die KI-Einordnung benennt nie ein Gerät um, dessen Name aus einer Quelle stammt (UniFi, Docker, Proxmox) oder vom Gerät selbst gemeldet wird (UPnP, mDNS) |
-| **Verständliche Doku** | 15 Kapitel nach Themen (Internet & Router, Netzwerk, Server, Container, Smart Home, Wärme & Energie, Erreichbarkeit von außen, Zugänge, KNX & Verknüpfungen nach Räumen, Notfall, Wer darf mit wem sprechen …) als Markdown im Browser |
+| **Verständliche Doku** | 15 Kapitel nach Themen (Internet & Router, Netzwerk, Server, Container, Smart Home, Wärme & Energie, Erreichbarkeit von außen, Zugänge, KNX & Verknüpfungen (je Geschoss ein Kapitel, nach Räumen), Notfall, Wer darf mit wem sprechen …) als Markdown im Browser |
 | **KI-Assistent** | Kennt das Inventar, misst live nach und führt Schritt für Schritt durch die Fehlersuche |
 | **Zugangsverwaltung** | Passwörter, SSH-Schlüssel und Passphrasen verschlüsselt gespeichert, nie in der Doku, nie beim KI-Anbieter |
 | **Geräte auslesen** | Mit freigegebenen Zugängen anmelden und Eckdaten lesen — streng lesend, feste Befehlsliste (SSH, HTTP, FRITZ!Box TR-064) |
@@ -274,7 +274,7 @@ und ändert keine Graph-Version. Mitglieder, der Assistent und MCP-Clients lesen
 geschwärzt, nur Admins sehen das Original (der Assistent kennzeichnet sie als „manuelle Notiz“,
 eine Einordnungshilfe und **kein sicherer Schutz vor Prompt-Injection**). Bitte keine Passwörter
 eintragen; die Schwärzung kennt nur bekannte Muster. „Verknüpfungen neu einlesen“ (`POST /api/knx/refresh`, nur Admin)
-baut den Graphen direkt nach einem ETS-Upload ohne Netzwerk-Scan neu (ADR-0030). In der Doku (Kapitel „KNX & Verknüpfungen“, nach Räumen gegliedert) pflegen Admins die Notizen im Panel „Manuelle Notizen zu Logikbausteinen“ und lesen mit „Verknüpfungen neu einlesen“ (dauert etwa eine halbe Minute) ein; das Kapitel entsteht aus dem Graphen und den Notizen ohne KI. Der Raum ist der Ort der Wirkung (GA-Präfix ↔ ETS-Raumnummer, sonst Mittelgruppe bzw. „Zentral“), nie der Ort des Aktors (ADR-0031). Notizen im Chat und im Kapitel stehen als „Manuelle Notiz“.
+baut den Graphen direkt nach einem ETS-Upload ohne Netzwerk-Scan neu (ADR-0030). In der Doku (Kapitel „KNX & Verknüpfungen“ als Übersicht, dazu je ETS-Geschoss ein Kapitel nach Räumen) pflegen Admins die Notizen im Panel „Manuelle Notizen zu Logikbausteinen“ und lesen mit „Verknüpfungen neu einlesen“ (dauert etwa eine halbe Minute) ein; die Kapitel entstehen aus dem Graphen und den Notizen ohne KI. Der Raum ist der Ort der Wirkung (GA-Präfix ↔ ETS-Raumnummer, sonst Mittelgruppe bzw. „Zentral“), nie der Ort des Aktors (ADR-0031). Notizen im Chat und im Kapitel stehen als „Manuelle Notiz“.
 
 **UniFi live lesen.** Der Assistent kann Live-Werte vom UniFi-Controller abfragen: eines verbundenen
 Clients (Signal, Retries, Roaming, Access Point; `get_unifi_client`), eines UniFi-Geräts (Last, Uplink,

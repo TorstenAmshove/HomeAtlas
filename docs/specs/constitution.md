@@ -123,10 +123,10 @@
   und MCP bekommen sie geschwärzt. Im Assistenten sind sie als „manuelle Notiz“ gekennzeichnet; das ist
   kein sicherer Schutz vor Prompt-Injection. „Verknüpfungen neu einlesen“ ist nur für Admins.
   ([ADR-0030](../adr/0030-manuelle-notizen-am-knx-graph.md))
-- **K11 [Muss]** Das Doku-Kapitel „KNX & Verknüpfungen“ ist Renderer-Ausgabe (nie LLM) und nach dem Ort der Wirkung
-  gegliedert: ETS-Funktion (nur Räume), GA-Präfix ↔ ETS-Raumnummer, Mittelgruppe, sonst „Zentral“; der Einbauort
+- **K11 [Muss]** Die Doku-Kapitel „KNX & Verknüpfungen“ (Übersicht plus je ETS-Geschoss ein Kapitel) sind
+  Renderer-Ausgabe (nie LLM) und nach dem Ort der Wirkung gegliedert: ETS-Funktion (nur Räume), GA-Präfix ↔ ETS-Raumnummer, Mittelgruppe, sonst „Zentral“; der Einbauort
   (`installed_in`) bestimmt nie den Raum. Der Graph speichert dafür zusätzlich nur `groupPath` und
-  `meta.groupAddressStyle`. Notizen stehen im Kapitel geschwärzt. ([ADR-0031](../adr/0031-knx-kapitel-nach-raeumen-und-gruppenpfad.md))
+  `meta.groupAddressStyle`. Notizen stehen in den Kapiteln geschwärzt. ([ADR-0031](../adr/0031-knx-kapitel-nach-raeumen-und-gruppenpfad.md))
 - **K4 [Muss]** Werkzeugergebnisse sind in der Größe begrenzt; eine Kürzung wird dem Modell
   mitgeteilt. Die Zahl der LLM-Aufrufe pro Antwort ist begrenzt.
 - **K5 [Muss]** Anbieter frei wählbar: Anthropic Claude, OpenAI, Google Gemini, DeepSeek, lokales

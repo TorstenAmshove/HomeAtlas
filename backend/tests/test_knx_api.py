@@ -212,8 +212,8 @@ def _fake_unchanged(monkeypatch, available=True):
 
 
 def _chapter():
-    page = db.get_doc_page("knx-verknuepfungen")
-    return page["bodyMd"] if page else ""
+    """All KNX chapters (overview and floors) as one text."""
+    return "\n".join(p["bodyMd"] for p in db.list_doc_pages() if p["slug"].startswith("knx-"))
 
 
 def test_saved_note_appears_in_chapter_after_refresh_with_unchanged_graph(client, monkeypatch):
@@ -270,7 +270,7 @@ def test_refresh_changed_regenerates_only_knx_chapter(client, monkeypatch):
     _as(auth.ROLE_ADMIN)
     _fake_read(monkeypatch, {"changed": True, "available": True, "warnings": []})
     client.post("/api/knx/refresh")
-    assert [p["slug"] for p in db.list_doc_pages()] == ["knx-verknuepfungen"]
+    assert {p["slug"] for p in db.list_doc_pages()} == {"knx-verknuepfungen", "knx-zentral-und-uebergreifend"}
 
 
 def test_refresh_conflict_while_generating_409(client, monkeypatch):

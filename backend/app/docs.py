@@ -142,17 +142,18 @@ TOPICS: tuple[Topic, ...] = (
         "„Manuelle Notiz“.",
         12, extra_sections=("knx",),
     ),
+    # 13..39: the KNX floor chapters (`knx_doc.build`), one per ETS floor with content, created per run
     Topic(
         "notfall", "Wenn etwas nicht funktioniert", (),
         "Eine Checkliste für den Störungsfall.",
-        "", 13, extra_sections=("emergency",),
+        "", 40, extra_sections=("emergency",),
     ),
     Topic(
         "wer-darf-mit-wem", "Wer darf mit wem sprechen", (),
         "Welche Netze und Geräte laut Firewall miteinander sprechen dürfen.",
         "Hier steht, welche Netze (Zonen) laut Firewall miteinander sprechen dürfen und wo es Ausnahmen gibt. "
         "Die Regeln werden nur gelesen, nie verändert.",
-        14, extra_sections=("firewall",),
+        41, extra_sections=("firewall",),
     ),
 )
 
@@ -915,8 +916,10 @@ async def _generate(settings: dict, use_llm: bool, log, only_slug: str | None) -
     }
 
     written: list[str] = []
+    # a KNX floor chapter is not in TOPICS: resetting one regenerates it through the KNX topic
+    knx_floor = bool(only_slug and only_slug.startswith("knx-") and only_slug not in {t.slug for t in TOPICS})
     for topic in TOPICS:
-        if only_slug and topic.slug != only_slug:
+        if only_slug and topic.slug != only_slug and not (knx_floor and "knx" in topic.extra_sections):
             continue
         systems = _systems_for(topic, all_systems)
         sections: list[str] = []
@@ -934,8 +937,13 @@ async def _generate(settings: dict, use_llm: bool, log, only_slug: str | None) -
         elif "knx" in topic.extra_sections:
             # always the renderer, never the LLM (also with use_llm=True); manual notes are redacted inside
             record = db.get_graph()
+            chapters = knx_doc.build(record["graph"] if record else None, db.list_knx_notes())
+            floors = _write_knx_floors(topic, chapters["pages"], only_slug if knx_floor else None, log)
+            if knx_floor:
+                written += floors
+                continue
             sections.append(topic.fallback + "\n")
-            sections.append(knx_doc.render(record["graph"] if record else None, db.list_knx_notes()))
+            sections.append(chapters["overview"])
             body = "\n".join(sections)
             intro = topic.intro_hint
         elif "emergency" in topic.extra_sections:
@@ -972,17 +980,41 @@ async def _generate(settings: dict, use_llm: bool, log, only_slug: str | None) -
         written.append(topic.slug)
         if log:
             log(f"Kapitel geschrieben: {topic.title}")
+        if "knx" in topic.extra_sections:
+            written += floors
     if only_slug is None:
-        _remove_stale_pages(log)
+        _remove_stale_pages(log, set(written))
     return written
 
 
-def _remove_stale_pages(log) -> None:
-    """Drops auto-generated chapters whose slug is no longer defined. Pages with the household's
-    own content (pinned body or non-blank notes) are kept. Versions go with the page: they would
-    be unreachable, since the versions route answers 404 for unknown slugs."""
-    known = {t.slug for t in TOPICS}
+def _write_knx_floors(topic: Topic, pages: list[dict], only: str | None, log) -> list[str]:
+    """Writes the KNX floor chapters (all, or only `only` on a reset) after the overview's position. On a full
+    write a floor chapter that no longer exists is removed like any stale chapter (own content is kept)."""
+    written = []
+    for i, page in enumerate(pages):
+        if only and page["slug"] != only:
+            continue
+        intro = f"Was im Geschoss „{page['title'].removeprefix('KNX: ')}“ welche KNX-Funktion schaltet."
+        db.upsert_doc_page(page["slug"], page["title"], page["title"], page["body"].strip() + "\n", intro,
+                           topic.sort_order + 1 + i)
+        written.append(page["slug"])
+        if log:
+            log(f"Kapitel geschrieben: {page['title']}")
+    if only is None:
+        current = {page["slug"] for page in pages}
+        _remove_stale_pages(log, current, lambda slug: slug.startswith("knx-") and slug != topic.slug)
+    return written
+
+
+def _remove_stale_pages(log, keep: set[str] | None = None, scope=None) -> None:
+    """Drops auto-generated chapters whose slug is no longer defined (or, with `scope`, only those it selects:
+    the KNX floor chapters after a KNX-only run). Pages with the household's own content (pinned body or
+    non-blank notes) are kept. Versions go with the page: they would be unreachable, since the versions route
+    answers 404 for unknown slugs."""
+    known = {t.slug for t in TOPICS} | (keep or set())
     for page in db.list_doc_pages():
+        if scope is not None and not scope(page["slug"]):
+            continue
         if page["slug"] in known or not page["generated"] or (page["manualMd"] or "").strip():
             continue
         db.delete_doc_page(page["slug"])

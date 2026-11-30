@@ -21,10 +21,14 @@ nicht (Positivliste, ADR-0028).
   ETS-Raum `NNN - Name` mit derselben 2-3-stelligen Nummer (Textvergleich; doppelte Nummer: nicht raten); (3) HA-Bereich
   (später, eigenes ADR); (4) Mittelgruppe, nur bei genau zwei Ebenen **und** `ThreeLevel`, sonst „Zentral“.
   **`installed_in` (Einbauort) bestimmt nie den Wirkort**; das Kapitel zeigt ihn getrennt als „verbaut in …“.
-- **Kapitel `knx-verknuepfungen`** (`knx_doc.py`, rein) ist immer Renderer-Ausgabe, nie LLM-Text, auch bei `use_llm`.
-  Notizen darin immer geschwärzt (`apply_notes`), da Mitglieder das Kapitel lesen; Markdown-Zeichen und HTML in Namen und
-  Notizen werden entschärft; Obergrenze 60 000 Zeichen, Kürzung zwischen Einträgen mit Hinweiszeile.
-- **„Verknüpfungen neu einlesen“ erzeugt das Kapitel immer neu**, sobald ein Graph gespeichert ist (auch bei unverändertem
+- **Übersicht `knx-verknuepfungen` plus ein Kapitel je ETS-Geschoss** (`knx_doc.py`, rein), immer Renderer-Ausgabe, nie
+  LLM-Text, auch bei `use_llm`. Ein einziges Kapitel brach mit dem echten Projekt (835 GAs, rund 135 000 Zeichen) nach
+  einem Drittel der Räume an der Grenze ab. Das Geschoss eines Raums kommt aus der ETS-Gebäudestruktur; Mittelgruppen,
+  „Zentral“ und Räume ohne Geschoss stehen in `knx-zentral-und-uebergreifend`. Die Übersicht hält die Logikbausteine und
+  die übrigen Notizen, jede Notiz steht genau einmal. Notizen immer geschwärzt (`apply_notes`), da Mitglieder die Kapitel
+  lesen; Markdown-Zeichen und HTML in Namen und Notizen werden entschärft; Obergrenze 60 000 Zeichen je Kapitel, Kürzung
+  zwischen Einträgen mit Hinweiszeile.
+- **„Verknüpfungen neu einlesen“ erzeugt die KNX-Kapitel immer neu**, sobald ein Graph gespeichert ist (auch bei unverändertem
   Graphen oder nicht erreichbarem HA), weil Notizen nicht zum Hash gehören. Eine Doku-Version entsteht nur bei geändertem
   Text. `PUT /api/knx/notes` erzeugt das Kapitel nicht (kein Warten auf die Generierungssperre). 409 auch während der
   Generierung.

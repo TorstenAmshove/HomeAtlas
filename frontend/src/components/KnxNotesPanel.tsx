@@ -99,7 +99,7 @@ export default function KnxNotesPanel({ onRefreshed }: { onRefreshed: () => Prom
       <li key={id} className="knx-note">
         <label>
           <strong>{label}</strong> <span className="muted">({where}{orphaned ? ", verwaist" : ""})</span>
-          <textarea className="docs-textarea" style={{ minHeight: 70 }} maxLength={MAX * 5} value={value}
+          <textarea className="docs-textarea" style={{ minHeight: 70 }} maxLength={MAX} value={value}
                     aria-label={`Manuelle Notiz zu ${label} (${where})`}
                     placeholder="z. B. UND aus Präsenz und Dämmerung, 5 min Nachlauf"
                     onChange={(e) => { setSaved(""); setDrafts((prev) => ({ ...prev, [id]: e.target.value })); }} />

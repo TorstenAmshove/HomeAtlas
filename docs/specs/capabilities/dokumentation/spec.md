@@ -6,7 +6,7 @@
 
 Haushaltsmitglieder ohne IT-Kenntnisse sollen im Störungsfall nachlesen können, was es im Heimnetz
 gibt, wozu es dient und was zu tun ist. Das System erzeugt dazu aus dem Inventar eine nach
-Themen (nicht nach Technik) sortierte Markdown-Dokumentation in 15 Kapiteln. Bewohner können je
+Themen (nicht nach Technik) sortierte Markdown-Dokumentation in 15 Kapiteln (dazu je ETS-Geschoss ein KNX-Kapitel). Bewohner können je
 Kapitel eigene, dauerhafte Notizen ergänzen oder eine ganze Seite selbst schreiben; jeder frühere
 Stand bleibt abrufbar und wiederherstellbar.
 
@@ -29,7 +29,9 @@ Alle Routen setzen eine angemeldete Sitzung mit eingerichteter Zwei-Faktor-Anmel
 
 ### Requirement: Feste Kapitelstruktur
 Das System MUSS genau 15 Kapitel mit festen Kürzeln, Titeln und fester Reihenfolge erzeugen; Geräte
-werden über ihre Kategorie (`kind`) genau einem Kapitel zugeordnet. **[Muss]**
+werden über ihre Kategorie (`kind`) genau einem Kapitel zugeordnet. Dazu kommen die KNX-Kapitel je Geschoss
+(Reihenfolge 13–39, Slug `knx-<geschoss>` und `knx-zentral-und-uebergreifend`), die aus dem gespeicherten Graphen
+entstehen und nur existieren, solange das Geschoss Inhalt hat. **[Muss]**
 
 | # | Slug | Titel | Kategorien | Inhalt |
 |---|---|---|---|---|
@@ -45,9 +47,10 @@ werden über ihre Kategorie (`kind`) genau einem Kapitel zugeordnet. **[Muss]**
 | 9 | `sonstige-geraete` | Weitere Geräte | other | Einleitung, Gerätetabelle, Details |
 | 10 | `erreichbarkeit` | Erreichbarkeit von außen | – | Einleitung, Ketten je öffentlichem Hostnamen (aktiv/verwaist/unklar), „Extern gehostet“, „Intern per TLS erreichbare Dienste“, DynDNS, Portweiterleitungen, Hinweise; Leerzustand ohne Quellen. Siehe [erreichbarkeit](../erreichbarkeit/spec.md) |
 | 11 | `zugaenge-und-konten` | Zugänge und Konten | – | Einleitung, „Hinterlegte Zugänge“ |
-| 12 | `knx-verknuepfungen` | KNX & Verknüpfungen | – | Pro Raum die Entitäten und nicht gebundenen Gruppenadressen mit Sendern, Automationen und Statusempfängern, Abschnitt „Logikbausteine“, „Weitere manuelle Notizen“; immer Renderer, nie LLM; Leerzustand ohne Graph. Siehe [knx-verknuepfungen](../knx-verknuepfungen/spec.md) |
-| 13 | `notfall` | Wenn etwas nicht funktioniert | – | Notfall-Checkliste |
-| 14 | `wer-darf-mit-wem` | Wer darf mit wem sprechen | – | Zonenmatrix (Quelle × Ziel: erlaubt/gesperrt/teilweise/unklar, höchstens 12 Zonen), Ausnahmen je Zonenpaar (höchstens 10 je Paar), Freigaben je kritischem System, Host-Firewalls (nftables), Hinweise (deaktivierte Regeln, nicht ausgewertete Quellen); Leerzustand ohne Daten. Siehe [firewall](../firewall/spec.md) |
+| 12 | `knx-verknuepfungen` | KNX & Verknüpfungen | – | Übersicht: Liste der Geschoss-Kapitel, „Logikbausteine“, „Weitere manuelle Notizen“; immer Renderer, nie LLM; Leerzustand ohne Graph. Siehe [knx-verknuepfungen](../knx-verknuepfungen/spec.md) |
+| 13–39 | `knx-<geschoss>`, `knx-zentral-und-uebergreifend` | KNX: <Geschoss>, KNX: Zentral und übergreifend | – | Je ETS-Geschoss die Räume mit Entitäten und nicht gebundenen Gruppenadressen (Sender, Automationen, Statusempfänger); Mittelgruppen, „Zentral“ und Räume ohne Geschoss im letzten Kapitel |
+| 40 | `notfall` | Wenn etwas nicht funktioniert | – | Notfall-Checkliste |
+| 41 | `wer-darf-mit-wem` | Wer darf mit wem sprechen | – | Zonenmatrix (Quelle × Ziel: erlaubt/gesperrt/teilweise/unklar, höchstens 12 Zonen), Ausnahmen je Zonenpaar (höchstens 10 je Paar), Freigaben je kritischem System, Host-Firewalls (nftables), Hinweise (deaktivierte Regeln, nicht ausgewertete Quellen); Leerzustand ohne Daten. Siehe [firewall](../firewall/spec.md) |
 
 Jedes Kapitel hat einen festen, handgeschriebenen Einleitungstext (Fallback) und eine Kurzbeschreibung
 (`intro`), die als Metadatum gespeichert wird. Kategorielabels (deutsch) und Zustandslabels
@@ -395,7 +398,9 @@ Bei der vollständigen Generierung (ohne `only_slug`) MUSS das System Kapitel en
 nicht mehr zu den definierten Kapiteln gehört, sofern die Seite automatisch erzeugt ist
 (`generated=1`) und keine nicht-leeren eigenen Notizen hat. Ihre gespeicherten Versionen werden
 mitgelöscht. Seiten mit eigenem Inhalt bleiben stehen. Das Zurücksetzen eines einzelnen Kapitels
-räumt nicht auf. **[Muss]**
+räumt nicht auf. Ein KNX-Kapitel je Geschoss gilt als definiert, solange der Graph das Geschoss mit Inhalt liefert;
+das Erzeugen der KNX-Kapitel allein (`only_slug="knx-verknuepfungen"`, „Verknüpfungen neu einlesen“) räumt nur
+veraltete KNX-Geschosskapitel auf. **[Muss]**
 
 #### Szenario: Veraltetes Kapitel
 - **WENN** eine automatisch erzeugte Seite mit nicht mehr definiertem Slug existiert und alles neu erzeugt wird
