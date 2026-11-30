@@ -42,6 +42,7 @@ import json
 import re
 from typing import Any
 
+from .knx_notes import NOTE_MAX
 from .probe_auth import ha_redact, knx_entity_links
 
 NODE_TYPES = ("device", "channel", "ko", "ga", "logic", "ha_entity", "automation", "script", "scene",
@@ -518,6 +519,28 @@ def build_graph(sources: dict) -> dict:
     _build_groups(g, sources, views["names"])
     _build_dashboards(g, sources, views["names"])
     return g.result(meta)
+
+
+def redact_note(text: object) -> str:
+    """The form of a manual note that may leave the admin's hands (members, assistant, MCP): redacted first, then
+    bounded to NOTE_MAX (not via `_label`, which cuts at 200); newlines stay."""
+    return ha_redact(str(text))[:NOTE_MAX]
+
+
+def apply_notes(graph: dict, notes: dict[str, str]) -> dict:
+    """Pure: a copy of `graph` with the manual notes (#275, ADR-0030) as `attrs.note` on the nodes they belong to.
+
+    The text goes through `redact_note`. An existing `attrs.note` is replaced, unknown ids are ignored, the input is
+    never mutated."""
+    if not notes:
+        return graph
+    nodes = []
+    for node in graph.get("nodes") or []:
+        text = notes.get(node["id"])
+        if text:
+            node = {**node, "attrs": {**node["attrs"], "note": redact_note(text)}}
+        nodes.append(node)
+    return {**graph, "nodes": nodes}
 
 
 def collapse_channels(graph: dict) -> dict:

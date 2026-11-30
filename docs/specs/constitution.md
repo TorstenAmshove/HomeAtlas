@@ -118,6 +118,11 @@
   den Chatverlauf. Werkzeuge, die ein Secret brauchen, nutzen es serverseitig. ([ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md))
 - **K3 [Muss]** Live-Diagnosen laufen ohne Shell (Argumentliste), mit Timeout und mit strikt
   validierten Zielen (Hostname/IP/URL nach Muster). ([ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md))
+- **K10 [Muss]** Manuelle Notizen an KNX-Graph-Knoten liegen in eigener Tabelle (nicht im Graphen oder Hash), werden nur
+  vom Admin gepflegt und sind auf 1000 Zeichen begrenzt. Das Original bekommt nur der Admin; Mitglieder, Graph, Assistent
+  und MCP bekommen sie geschwärzt. Im Assistenten sind sie als „manuelle Notiz“ gekennzeichnet; das ist
+  kein sicherer Schutz vor Prompt-Injection. „Verknüpfungen neu einlesen“ ist nur für Admins.
+  ([ADR-0030](../adr/0030-manuelle-notizen-am-knx-graph.md))
 - **K4 [Muss]** Werkzeugergebnisse sind in der Größe begrenzt; eine Kürzung wird dem Modell
   mitgeteilt. Die Zahl der LLM-Aufrufe pro Antwort ist begrenzt.
 - **K5 [Muss]** Anbieter frei wählbar: Anthropic Claude, OpenAI, Google Gemini, DeepSeek, lokales

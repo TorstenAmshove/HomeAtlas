@@ -1,7 +1,7 @@
 # KNX-Verknüpfungen
 
-> Status: abgenommen am 2026-11-29 (Issue #273, Teil 1 von 5: Datengrundlage; Korrekturen #280). Abfragen per Chat/MCP, Doku-Kapitel, Auffälligkeiten und
-> Grafik folgen (#274 bis #277).
+> Status: abgenommen am 2026-11-29 (Issue #273, Teil 1 von 5: Datengrundlage; Korrekturen #280). Manuelle Notizen und Neu einlesen: #275, Teil A. Doku-Kapitel nach Räumen
+> (#275, Teil B), Auffälligkeiten und Grafik folgen (#276, #277).
 
 ## Zweck
 
@@ -15,6 +15,9 @@ Schnittstelle für die Folge-Issues.
 | Aktion | ADMIN | MEMBER |
 |---|---|---|
 | Graph und Versionsliste lesen | ja | ja |
+| Manuelle Notizen lesen | ja (Original über `GET /api/knx/notes`) | ja (geschwärzt) |
+| Manuelle Notizen pflegen | ja | nein |
+| Verknüpfungen neu einlesen | ja | nein |
 
 ## Anforderungen
 
@@ -138,7 +141,7 @@ Quelle: `backend/app/db/knx.py::save_graph_if_changed`, Test: `backend/tests/tes
 Das System MUSS ohne KNX-Integration oder ohne hochgeladenes Projekt den Scan unverändert fortsetzen, ohne Fehlerereignis. Ein
 Lesefehler ist nur eine Scan-Warnung; die letzte Version bleibt bestehen. **[Muss]**
 
-Quelle: `backend/app/pipeline.py::_read_knx_graph`, Test: `backend/tests/test_pipeline_knx.py`
+Quelle: `backend/app/pipeline.py::read_knx_graph`, Test: `backend/tests/test_pipeline_knx.py`
 
 ### Requirement: Nur Positivliste speichern
 Das System MUSS im Graphen nur IDs, geschwärzte Namen, Typ, DPT, KO-Flags, Rolle/`derived`, Automations-`mode` und `enabled`
@@ -148,9 +151,42 @@ würde den Inhalts-Hash ändern. **[Muss]**
 
 Test: `backend/tests/test_knx_graph.py::test_output_deterministic_and_no_volatile_or_secret_fields`, `::test_script_has_no_enabled_attr`, `backend/tests/test_probe_auth_knx_sources.py::test_enabled_only_for_automations`
 
+### Requirement: Manuelle Notizen an Knoten
+Das System MUSS Admin-Notizen an Graph-Knoten (v. a. Logikbausteine) in der eigenen Tabelle `knxNotes` halten, nicht im Graphen
+und nicht im Inhalts-Hash: ein Scan überschreibt sie nicht, eine Notiz erzeugt keine Graph-Version. Der Text wird bereinigt
+(Steuer- und unsichtbare Formatzeichen raus, Tabs werden Leerzeichen, Zeilenumbrüche bleiben), darf höchstens 1000 Zeichen
+haben (nach Bereinigung, sonst 422; ebenso bei ungültigem Unicode), leerer Text löscht. Notierbar sind
+Knoten der neuesten Version außer KOs (sonst 404); eine Notiz am verschwundenen Knoten
+bleibt als „verwaist“ erhalten und hängt wieder an, wenn der Knoten zurückkehrt (ändert die ETS Adresse oder Kanal, ist
+sie verwaist). Alle Rollen und MCP lesen sie, nur ADMIN pflegt sie. `GET /api/knx/notes` liefert nur
+ADMIN das Original (Speichern einer geschwärzten Fassung würde es überschreiben), MEMBER die geschwärzte Fassung, auch bei
+verwaisten Notizen. Beim Einmischen (`knx_graph.apply_notes`) wird der Text
+geschwärzt und danach auf 1000 Zeichen begrenzt; `explain_links` und `GET /api/knx/graph` liefern ihn als `attrs.note` bzw.
+`notiz`, am Ziel, an Sendern und an Nachbarn. Enthält eine Antwort eine `notiz`, steht genau einmal der Hinweis „manuelle Notiz“
+in `hinweis` (Einordnungshilfe, kein sicherer Schutz vor Prompt-Injection). **[Muss]** ([ADR-0030](../../../adr/0030-manuelle-notizen-am-knx-graph.md))
+
+Test: `backend/tests/test_db_knx.py::test_note_survives_new_graph_version`, `backend/tests/test_pipeline_knx.py::test_note_survives_second_scan`, `backend/tests/test_tools_knx.py::test_explain_links_returns_admin_note`, `backend/tests/test_knx_explain.py::test_explain_hint_marks_manual_note_once`, `backend/tests/test_knx_api.py::test_notes_member_gets_redacted_admin_gets_original`
+
+#### Szenario: Mitglied liest eine Notiz mit erkanntem Secret
+- WENN eine Notiz `token=…` enthält und ein Mitglied `GET /api/knx/notes` aufruft
+- DANN steht dort `token=[geschwärzt]`, während ein Admin das Original bekommt
+
+#### Szenario: Mitglied pflegt eine Notiz
+- WENN ein Mitglied `PUT /api/knx/notes` aufruft
+- DANN antwortet das System mit 403 und speichert nichts
+
+### Requirement: Verknüpfungen neu einlesen
+Das System MUSS Admins erlauben, den Graphen sofort neu aufzubauen (`POST /api/knx/refresh`), ohne Netzwerk-Scan, etwa direkt
+nach einem ETS-Upload; eine neue Version entsteht nur bei geändertem Inhalt. Die Antwort ist immer 200 mit `changed`,
+`available` und `warnings` (auch bei nicht erreichbarem Home Assistant oder ohne Konto: `available: false`); während eines Scans
+409. Die Einstellung `scanUseCredentials` gilt hier bewusst nicht (ausdrückliche Admin-Aktion), es werden aber nur freigegebene
+Home-Assistant-Konten (`allowProbe`) auf dem lesenden Pfad des Scans benutzt. **[Muss]**
+
+Test: `backend/tests/test_knx_api.py::test_refresh_admin_only`, `::test_refresh_conflict_while_scan_running_409`
+
 ## Daten
 
-Tabelle `knxGraphVersions` (id, createdAt, contentHash, accountId, meta, graphJson, nodeCount, edgeCount); siehe
+Tabelle `knxGraphVersions` (id, createdAt, contentHash, accountId, meta, graphJson, nodeCount, edgeCount) und Tabelle `knxNotes` (nodeId, note, updatedAt); siehe
 [data-model](../../contracts/data-model.md). Knoten: `device, channel, ko, ga, logic, ha_entity, automation, script, scene,
 group, dashboard, ets_function, room`. Kanten: `contains, sends, receives, binds, trigger, condition, action, calls, input,
 shows, operates, installed_in, effect_in`.
@@ -161,6 +197,9 @@ shows, operates, installed_in, effect_in`.
 |---|---|---|---|
 | GET | `/api/knx/graph?detail=channel\|ko&version=<id>` | alle | Graph als JSON (`versionId`, `createdAt`, `meta`, `detail`, `nodes`, `edges`); ohne Version die neueste; ohne Daten `{"available": false, …}`; ungültiges `detail` 422, unbekannte Version 404 |
 | GET | `/api/knx/graph/versions` | alle | Versionen, neueste zuerst |
+| GET | `/api/knx/notes` | alle | `{nodeId: {note, orphaned}}`; `note` nur für ADMIN im Original, sonst geschwärzt |
+| PUT | `/api/knx/notes` | ADMIN | `{nodeId, note}` speichern, leerer Text löscht; 404 unbekannter Knoten/KO, 422 über 1000 Zeichen |
+| POST | `/api/knx/refresh` | ADMIN | Graph neu einlesen: `{changed, available, warnings}`; 409 bei laufendem Scan |
 
 `detail=channel` fasst die KOs je Gerätekanal zusammen (`attrs.viaKo`, `attrs.summary`), `detail=ko` liefert die KO-genaue Ebene.
 

@@ -335,6 +335,14 @@ CREATE TABLE IF NOT EXISTS knxGraphVersions (
 );
 CREATE INDEX IF NOT EXISTS idx_knxgraph_created ON knxGraphVersions(createdAt DESC);
 
+-- Manual notes on graph nodes (#275, ADR-0030), keyed by the stable node id (e.g. `logic:1.0.18/CH-3`).
+-- Deliberately outside the graph JSON: a scan never overwrites them and they are not in the content hash.
+CREATE TABLE IF NOT EXISTS knxNotes (
+    nodeId TEXT PRIMARY KEY,
+    note TEXT NOT NULL,
+    updatedAt TEXT NOT NULL
+);
+
 -- One row per scan-time failure a device was the subject of -- an SSH timeout, a Proxmox auth
 -- error, a monitored device going down, and so on (see pipeline.py/monitor.py's
 -- db.add_device_error_event calls). Kept as its own history table, not a field on `systems`,

@@ -49,3 +49,4 @@ Menschen und für KI-Agenten, die sonst bewusste Entscheidungen „wegrefaktorie
 | [0027](0027-unifi-geraete-uplink-und-gateway-ports.md) | UniFi-Geräte-Uplinks und Gateway-Ports aus `stat/device` lesen | Akzeptiert, ergänzt ADR-0025 und ADR-0026 |
 | [0028](0028-lesende-ha-knx-zugriffe-und-verknuepfungsgraph.md) | Lesende HA-/KNX-Zugriffe und Verknüpfungsgraph beim Scan | Akzeptiert, ergänzt ADR-0025 |
 | [0029](0029-knx-verknuepfungen-fuer-den-assistenten.md) | KNX-Verknüpfungen für den Assistenten (`explain_links`) und Live-Telegramme | Akzeptiert, ergänzt ADR-0028 |
+| [0030](0030-manuelle-notizen-am-knx-graph.md) | Manuelle Notizen am KNX-Graphen | Akzeptiert, ergänzt ADR-0028 und ADR-0029 |

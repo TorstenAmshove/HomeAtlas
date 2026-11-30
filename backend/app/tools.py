@@ -843,7 +843,8 @@ async def _dispatch_knx(args: dict) -> object:
     if stored is None:
         return {"error": "Es gibt noch keinen Verknüpfungsgraphen. Er entsteht beim Scan, wenn ein Home-Assistant-Zugang "
                          "mit KNX-Integration hinterlegt ist."}
-    graph = knx_graph.collapse_channels(stored["graph"])
+    # manual notes (#275, ADR-0030) are mixed in by a pure function, before the display level is built
+    graph = knx_graph.collapse_channels(knx_graph.apply_notes(stored["graph"], db.list_knx_notes()))
     found = knx_explain.resolve(graph, query, node_id.strip())
     if "node" not in found:
         return found

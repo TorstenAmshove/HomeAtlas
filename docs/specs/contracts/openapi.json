@@ -268,6 +268,27 @@
         "title": "NetworkResourceManualBody",
         "type": "object"
       },
+      "NoteBody": {
+        "properties": {
+          "nodeId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Nodeid",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 5000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nodeId",
+          "note"
+        ],
+        "title": "NoteBody",
+        "type": "object"
+      },
       "PasswordBody": {
         "properties": {
           "currentPassword": {
@@ -3088,6 +3109,161 @@
           }
         },
         "summary": "List Knx Graph Versions"
+      }
+    },
+    "/api/knx/notes": {
+      "get": {
+        "description": "{nodeId: {note, orphaned}}; `orphaned` = the node is not in the newest graph (ETS changed address/channel).\nOnly an admin gets the stored text (editing a redacted one would overwrite the original); everyone else gets\nthe same redacted form as in the graph.",
+        "operationId": "list_knx_notes_api_knx_notes_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "homeatlas_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Homeatlas Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Knx Notes Api Knx Notes Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Knx Notes"
+      },
+      "put": {
+        "description": "Saves (or, with empty text, deletes) the manual note of a node of the newest graph. An existing note of an\norphaned node can still be deleted. Does not regenerate the chapter: that happens on refresh or the next scan.",
+        "operationId": "put_knx_note_api_knx_notes_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "homeatlas_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Homeatlas Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Knx Note Api Knx Notes Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Knx Note"
+      }
+    },
+    "/api/knx/refresh": {
+      "post": {
+        "description": "Rebuilds the graph now (after an ETS upload), without a network scan. A new version only on changed\ncontent. 200 with `available: false` / `warnings` when Home Assistant is not reachable or has no project.",
+        "operationId": "refresh_knx_api_knx_refresh_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "homeatlas_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Homeatlas Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Refresh Knx Api Knx Refresh Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Knx"
       }
     },
     "/api/monitor": {

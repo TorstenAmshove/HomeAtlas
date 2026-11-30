@@ -429,3 +429,41 @@ def test_wait_for_trigger_and_until_while_are_not_actions():
     assert _edges(g, "condition", "auto:automation.w", "ent:binary_sensor.while")
     assert _edges(g, "action", "auto:automation.w", "ent:light.decke")
     assert not [e for e in _edges(g, "action", "auto:automation.w") if e["dst"].startswith("ent:binary_sensor")]
+
+
+# --- manual notes (#275) -------------------------------------------------------------------------
+
+def test_apply_notes_pure_and_overrides():
+    g = knx_graph.build_graph(sources())
+    before = json.dumps(g, sort_keys=True)
+    out = knx_graph.apply_notes(g, {"logic:1.1.1/CH-9": "neu", "nope:1": "x"})
+    assert json.dumps(g, sort_keys=True) == before
+    node = next(n for n in out["nodes"] if n["id"] == "logic:1.1.1/CH-9")
+    assert node["attrs"]["note"] == "neu" and len(out["nodes"]) == len(g["nodes"])
+    again = knx_graph.apply_notes(out, {"logic:1.1.1/CH-9": "ersetzt"})
+    assert next(n for n in again["nodes"] if n["id"] == "logic:1.1.1/CH-9")["attrs"]["note"] == "ersetzt"
+
+
+def test_apply_notes_keeps_long_note():
+    g = knx_graph.build_graph(sources())
+    for text in ("a" * 1000, "zeile\n" * 100 + "x" * 100, "b" * 1500):
+        out = knx_graph.apply_notes(g, {"logic:1.1.1/CH-9": text})
+        note = next(n for n in out["nodes"] if n["id"] == "logic:1.1.1/CH-9")["attrs"]["note"]
+        assert note == text[:1000]
+        assert ("\n" in note) == ("\n" in text[:1000])
+
+
+def test_apply_notes_redacts_before_truncating():
+    g = knx_graph.build_graph(sources())
+    secret = "Bearer " + "A" * 40
+    text = "x" * 980 + " " + secret
+    out = knx_graph.apply_notes(g, {"logic:1.1.1/CH-9": text})
+    note = next(n for n in out["nodes"] if n["id"] == "logic:1.1.1/CH-9")["attrs"]["note"]
+    assert "AAAA" not in note and len(note) <= 1000
+
+
+def test_note_reaches_collapsed_box():
+    g = knx_graph.build_graph(sources())
+    out = knx_graph.collapse_channels(knx_graph.apply_notes(g, {"logic:1.1.1/CH-9": "n", "ch:1.1.1/CH-4": "k"}))
+    notes = {n["id"]: n["attrs"].get("note") for n in out["nodes"]}
+    assert notes["logic:1.1.1/CH-9"] == "n" and notes["ch:1.1.1/CH-4"] == "k"
