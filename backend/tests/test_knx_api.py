@@ -73,6 +73,21 @@ def test_notes_member_can_read_not_write(client):
     assert db.list_knx_notes() == {"logic:1.1.1/CH-9": "Hallo"}
 
 
+def test_notes_member_gets_redacted_admin_gets_original(client):
+    """Members never see a plaintext secret; the admin needs the original, or saving an edit would destroy it."""
+    _store()
+    node, secret = "logic:1.1.1/CH-9", "abcdef123456"
+    db.set_knx_note(node, f"Zeile 1\ntoken={secret}")
+    db.set_knx_note("logic:gone/CH-1", f"token={secret}")  # orphaned: never goes through the graph
+    _as(auth.ROLE_MEMBER)
+    resp = client.get("/api/knx/notes")
+    assert secret not in resp.text and resp.json()["logic:gone/CH-1"]["orphaned"] is True
+    in_graph = next(n for n in client.get("/api/knx/graph").json()["nodes"] if n["id"] == node)["attrs"]["note"]
+    assert resp.json()[node]["note"] == in_graph == "Zeile 1\ntoken=[geschwärzt]"
+    _as(auth.ROLE_ADMIN)
+    assert client.get("/api/knx/notes").json()[node]["note"] == f"Zeile 1\ntoken={secret}"
+
+
 def test_notes_unauthenticated_401(temp_db):
     main.app.dependency_overrides.clear()
     c = TestClient(main.app)

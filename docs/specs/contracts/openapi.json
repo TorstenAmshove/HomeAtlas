@@ -3113,7 +3113,7 @@
     },
     "/api/knx/notes": {
       "get": {
-        "description": "{nodeId: {note, orphaned}}; `orphaned` = the node is not in the newest graph (ETS changed address/channel).",
+        "description": "{nodeId: {note, orphaned}}; `orphaned` = the node is not in the newest graph (ETS changed address/channel).\nOnly an admin gets the stored text (editing a redacted one would overwrite the original); everyone else gets\nthe same redacted form as in the graph.",
         "operationId": "list_knx_notes_api_knx_notes_get",
         "parameters": [
           {

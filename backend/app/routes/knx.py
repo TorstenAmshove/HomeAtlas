@@ -3,8 +3,9 @@
 The graph itself is built at scan time (`pipeline.read_knx_graph` -> `knx_graph.build_graph`) and
 stored versioned; these routes only serve it. The JSON is the interface for the assistant tool,
 the documentation chapter, the anomaly checks and the picture. Manual notes on nodes (#275, ADR-0030) live in
-their own table: everyone signed in reads them (mixed into the graph by `knx_graph.apply_notes`), only an admin
-writes them. `POST /api/knx/refresh` re-reads the graph right after an ETS upload without a full scan; it ignores
+their own table: everyone signed in reads them redacted (also mixed into the graph by `knx_graph.apply_notes`), only
+an admin reads the original text (`GET /api/knx/notes`) and writes them. `POST /api/knx/refresh`
+re-reads the graph right after an ETS upload without a full scan; it ignores
 `scanUseCredentials` on purpose (an explicit admin action), but still uses only Home Assistant accounts released
 for reading (`allowProbe`), the same read-only path as the scan. The assistant reads the stored graph
 through `tools.explain_links` / `knx_explain.py` (ADR-0029), not through these routes. Imports no other
@@ -16,7 +17,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import db, knx_graph, pipeline
+from .. import auth, db, knx_graph, pipeline
 from ..deps import current_user, require_admin
 from ..knx_notes import NOTE_MAX, clean_note
 
@@ -53,11 +54,14 @@ class NoteBody(BaseModel):
 
 
 @router.get("/api/knx/notes")
-async def list_knx_notes(_: dict = Depends(current_user)) -> dict:
-    """{nodeId: {note, orphaned}}; `orphaned` = the node is not in the newest graph (ETS changed address/channel)."""
+async def list_knx_notes(user: dict = Depends(current_user)) -> dict:
+    """{nodeId: {note, orphaned}}; `orphaned` = the node is not in the newest graph (ETS changed address/channel).
+    Only an admin gets the stored text (editing a redacted one would overwrite the original); everyone else gets
+    the same redacted form as in the graph."""
+    is_admin = user.get("role") == auth.ROLE_ADMIN
     record = db.get_graph()
     present = {n["id"] for n in (record["graph"].get("nodes") or [])} if record else set()
-    return {node_id: {"note": note, "orphaned": node_id not in present}
+    return {node_id: {"note": note if is_admin else knx_graph.redact_note(note), "orphaned": node_id not in present}
             for node_id, note in db.list_knx_notes().items()}
 
 

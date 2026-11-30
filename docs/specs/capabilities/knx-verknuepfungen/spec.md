@@ -15,7 +15,7 @@ Schnittstelle für die Folge-Issues.
 | Aktion | ADMIN | MEMBER |
 |---|---|---|
 | Graph und Versionsliste lesen | ja | ja |
-| Manuelle Notizen lesen | ja | ja |
+| Manuelle Notizen lesen | ja (Original über `GET /api/knx/notes`) | ja (geschwärzt) |
 | Manuelle Notizen pflegen | ja | nein |
 | Verknüpfungen neu einlesen | ja | nein |
 
@@ -158,12 +158,18 @@ und nicht im Inhalts-Hash: ein Scan überschreibt sie nicht, eine Notiz erzeugt 
 haben (nach Bereinigung, sonst 422; ebenso bei ungültigem Unicode), leerer Text löscht. Notierbar sind
 Knoten der neuesten Version außer KOs (sonst 404); eine Notiz am verschwundenen Knoten
 bleibt als „verwaist“ erhalten und hängt wieder an, wenn der Knoten zurückkehrt (ändert die ETS Adresse oder Kanal, ist
-sie verwaist). Alle Rollen und MCP lesen sie, nur ADMIN pflegt sie. Beim Einmischen (`knx_graph.apply_notes`) wird der Text
+sie verwaist). Alle Rollen und MCP lesen sie, nur ADMIN pflegt sie. `GET /api/knx/notes` liefert nur
+ADMIN das Original (Speichern einer geschwärzten Fassung würde es überschreiben), MEMBER die geschwärzte Fassung, auch bei
+verwaisten Notizen. Beim Einmischen (`knx_graph.apply_notes`) wird der Text
 geschwärzt und danach auf 1000 Zeichen begrenzt; `explain_links` und `GET /api/knx/graph` liefern ihn als `attrs.note` bzw.
 `notiz`, am Ziel, an Sendern und an Nachbarn. Enthält eine Antwort eine `notiz`, steht genau einmal der Hinweis „manuelle Notiz“
 in `hinweis` (Einordnungshilfe, kein sicherer Schutz vor Prompt-Injection). **[Muss]** ([ADR-0030](../../../adr/0030-manuelle-notizen-am-knx-graph.md))
 
-Test: `backend/tests/test_db_knx.py::test_note_survives_new_graph_version`, `backend/tests/test_pipeline_knx.py::test_note_survives_second_scan`, `backend/tests/test_tools_knx.py::test_explain_links_returns_admin_note`, `backend/tests/test_knx_explain.py::test_explain_hint_marks_manual_note_once`
+Test: `backend/tests/test_db_knx.py::test_note_survives_new_graph_version`, `backend/tests/test_pipeline_knx.py::test_note_survives_second_scan`, `backend/tests/test_tools_knx.py::test_explain_links_returns_admin_note`, `backend/tests/test_knx_explain.py::test_explain_hint_marks_manual_note_once`, `backend/tests/test_knx_api.py::test_notes_member_gets_redacted_admin_gets_original`
+
+#### Szenario: Mitglied liest eine Notiz mit erkanntem Secret
+- WENN eine Notiz `token=…` enthält und ein Mitglied `GET /api/knx/notes` aufruft
+- DANN steht dort `token=[geschwärzt]`, während ein Admin das Original bekommt
 
 #### Szenario: Mitglied pflegt eine Notiz
 - WENN ein Mitglied `PUT /api/knx/notes` aufruft
@@ -191,7 +197,7 @@ shows, operates, installed_in, effect_in`.
 |---|---|---|---|
 | GET | `/api/knx/graph?detail=channel\|ko&version=<id>` | alle | Graph als JSON (`versionId`, `createdAt`, `meta`, `detail`, `nodes`, `edges`); ohne Version die neueste; ohne Daten `{"available": false, …}`; ungültiges `detail` 422, unbekannte Version 404 |
 | GET | `/api/knx/graph/versions` | alle | Versionen, neueste zuerst |
-| GET | `/api/knx/notes` | alle | `{nodeId: {note, orphaned}}` |
+| GET | `/api/knx/notes` | alle | `{nodeId: {note, orphaned}}`; `note` nur für ADMIN im Original, sonst geschwärzt |
 | PUT | `/api/knx/notes` | ADMIN | `{nodeId, note}` speichern, leerer Text löscht; 404 unbekannter Knoten/KO, 422 über 1000 Zeichen |
 | POST | `/api/knx/refresh` | ADMIN | Graph neu einlesen: `{changed, available, warnings}`; 409 bei laufendem Scan |
 

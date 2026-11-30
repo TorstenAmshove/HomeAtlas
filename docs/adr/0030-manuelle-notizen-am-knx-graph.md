@@ -17,8 +17,11 @@ Inhalts-Hash ändern.
 - **Lesen alle Rollen und MCP, schreiben nur der Admin** (`PUT /api/knx/notes`, `require_admin`). Erlaubt sind Knoten
   der neuesten Version außer KOs; höchstens 1000 Zeichen (nach Bereinigung: Steuer- und unsichtbare Formatzeichen
   raus, Zeilenumbrüche bleiben). Die Grenze steht nur in `knx_notes.py`.
-- **Einmischen rein:** `knx_graph.apply_notes(graph, notes)` kopiert den Graphen, schwärzt den Text mit `ha_redact`
-  und begrenzt ihn danach auf 1000 Zeichen; Chat (`tools._dispatch_knx`) und `GET /api/knx/graph` nutzen sie.
+- **Original nur für den Admin:** `GET /api/knx/notes` liefert dem Admin den gespeicherten Text, weil das Speichern einer
+  geschwärzten Fassung das Original überschreiben würde. Alle anderen Rollen bekommen ihn geschwärzt, auch bei
+  verwaisten Notizen. Graph und Notiz-Route nutzen dafür dieselbe Funktion `knx_graph.redact_note`.
+- **Einmischen rein:** `knx_graph.apply_notes(graph, notes)` kopiert den Graphen, schwärzt den Text über
+  `redact_note` (`ha_redact`, danach auf 1000 Zeichen begrenzt); Chat (`tools._dispatch_knx`) und `GET /api/knx/graph` nutzen sie.
   `tools.py` liest die Notizen nur über `db.list_knx_notes()`; die Fähigkeitsgrenze des Modells wächst nicht.
 - **Kennzeichnung im Chat:** `explain_links` gibt die Notiz als `notiz` aus (am Ziel, an Sendern, Nachbarn). Enthält
   die Antwort mindestens eine, steht genau einmal ein Satz in `hinweis`: „manuelle Notiz: von Hand in HomeAtlas
@@ -32,4 +35,5 @@ Inhalts-Hash ändern.
 - Ein drittes Notizkonzept neben `docPages.manualMd` (Kapitelnotiz) und der Ganzseiten-Überschreibung; es gehört dem
   Knoten, nicht dem Kapitel.
 - Notizen sollen keine Passwörter enthalten (Schwärzung kennt nur bekannte Muster).
-- Reviewer erkennen einen Verstoß an Notizen im Graph-JSON/Hash oder an einer Notiz-Schreibroute ohne `require_admin`.
+- Reviewer erkennen einen Verstoß an Notizen im Graph-JSON/Hash, an einer Notiz-Schreibroute ohne
+  `require_admin` oder an ungeschwärzten Notizen für Nicht-Admins.
