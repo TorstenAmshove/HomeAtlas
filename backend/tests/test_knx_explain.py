@@ -275,3 +275,109 @@ def test_resolve_sender():
         "geraet": "BE1", "kanaele": ["BE1 · Eingang 4: Taster 000 (Umschalten)"]}
     assert x.resolve_sender(g, "1.1.2", "1/1/1") == {"geraet": "Aktor", "kanaele": []}
     assert x.resolve_sender(g, "9.9.9", "1/1/1") is None
+
+
+def _central_src():
+    """Actuator KO ko3 (switch GA 1/1/1) also receives the central GA 15/7/5; a logic block sends on it. A second
+    KO of the same channel (lock object) receives 15/7/9, which a further channel sends on."""
+    src = sources()
+    ga = src["project"]["group_addresses"]
+    for addr in ("15/7/5", "15/7/9"):
+        ga[addr] = {"name": f"Zentral {addr}", "address": addr, "identifier": f"G-{addr}"}
+    cos = src["project"]["communication_objects"]
+    cos["ko3"]["group_address_links"].append("15/7/5")
+    cos["ko8"] = {"text": "Sperren", "channel": "CH-1", "device_address": "1.1.2",
+                  "flags": {"write": True, "communication": True}, "group_address_links": ["15/7/9"]}
+    cos["ko6"] = {"text": "Zentral Aus", "channel": "CH-9", "device_address": "1.1.1",
+                  "flags": {"transmit": True, "communication": True}, "group_address_links": ["15/7/5"]}
+    cos["ko9"] = {"text": "Sperrsender", "channel": "CH-5", "device_address": "1.1.1",
+                  "flags": {"transmit": True, "communication": True}, "group_address_links": ["15/7/9"]}
+    dev = src["project"]["devices"]
+    dev["1.1.1"]["channels"]["CH-5"] = {"identifier": "CH-5", "name": "Sperre"}
+    dev["1.1.1"]["communication_object_ids"] += ["ko6", "ko9"]
+    dev["1.1.2"]["communication_object_ids"].append("ko8")
+    return src
+
+
+def _all_senders(out):
+    who = out["wer_schaltet"]
+    return {i["nodeId"]: i for i in who["sicher"]["items"] + who["kannSenden"]["items"]}
+
+
+def test_entity_follows_extra_gas_of_the_switching_ko():
+    g = _view(_central_src())
+    out = x.explain(g, _node(g, "light.decke"))
+    senders = _all_senders(out)
+    assert senders["logic:1.1.1/CH-9"]["ueber"].startswith("Zusatz-GA 15/7/5")
+    assert "ueber" not in senders["ch:1.1.1/CH-4"]  # direct sender stays unmarked
+    assert "ch:1.1.1/CH-5" not in senders  # other KO of the channel: not a switching GA
+    assert out["hinweis"].count("Zusatz-GA") == 1
+
+
+def test_sender_on_direct_and_extra_ga_listed_once_without_ueber():
+    src = _central_src()
+    src["project"]["communication_objects"]["ko10"] = {  # same channel, second KO: sends on the central GA
+        "text": "Zentral", "channel": "CH-4", "device_address": "1.1.1",
+        "flags": {"transmit": True, "communication": True}, "group_address_links": ["15/7/5"]}
+    src["project"]["devices"]["1.1.1"]["communication_object_ids"].append("ko10")
+    g = _view(src)
+    entry = _all_senders(x.explain(g, _node(g, "light.decke")))["ch:1.1.1/CH-4"]
+    assert "ueber" not in entry
+    assert any(t.startswith("1/1/1") for t in entry["ga"]) and any(t.startswith("15/7/5") for t in entry["ga"])
+
+
+def test_extra_gas_missing_viako_adds_nothing():
+    g = _view(_central_src())
+    for edge in g["edges"]:
+        edge["attrs"].pop("viaKo", None)
+    out = x.explain(g, _node(g, "light.decke"))
+    assert "logic:1.1.1/CH-9" not in _all_senders(out)
+    assert "Zusatz-GA" not in out["hinweis"]
+
+
+def test_extra_gas_target_not_listed_as_own_sender_and_note_added():
+    src = _central_src()
+    src["project"]["communication_objects"]["ko11"] = {  # the actuator channel itself sends on the central GA
+        "text": "Rueck", "channel": "CH-1", "device_address": "1.1.2",
+        "flags": {"transmit": True, "communication": True}, "group_address_links": ["15/7/5"]}
+    src["project"]["devices"]["1.1.2"]["communication_object_ids"].append("ko11")
+    g = _view(src)
+    out = x.explain(g, _node(g, "light.decke"))
+    assert "ch:1.1.2/CH-1" not in _all_senders(out)
+    assert out["hinweis"].count("Zusatz-GA") == 1
+
+
+def test_telegram_gas_direct_before_extra_before_status():
+    g = _view(_central_src())
+    _, gas = x.explain_full(g, _node(g, "light.decke"))
+    assert [(a["address"], a["rolle"]) for a in gas] == [
+        ("1/1/1", "sender"), ("15/7/5", "sender"), ("1/1/2", "status")]
+
+
+def test_extra_gas_senders_respect_section_and_size_limits():
+    src = _central_src()
+    for i in range(40):
+        ch = f"CH-{20 + i}"
+        src["project"]["devices"]["1.1.1"]["channels"][ch] = {"identifier": ch, "name": "N" * 150}
+        src["project"]["communication_objects"][f"kx{i}"] = {
+            "text": "S" * 100, "channel": ch, "device_address": "1.1.1",
+            "flags": {"transmit": True, "communication": True}, "group_address_links": ["15/7/5"]}
+        src["project"]["devices"]["1.1.1"]["communication_object_ids"].append(f"kx{i}")
+    g = _view(src)
+    out = x.explain(g, _node(g, "light.decke"))
+    sicher = out["wer_schaltet"]["sicher"]
+    assert len(sicher["items"]) <= 25 and sicher["total"] > 25 and sicher["truncated"] is True
+    assert len(json.dumps(out, ensure_ascii=False)) <= 12000
+
+
+def test_extra_gas_logic_sender_respects_depth():
+    src = _central_src()
+    src["project"]["communication_objects"]["ko7"] = {
+        "text": "Praesenz", "channel": "CH-5", "device_address": "1.1.1", "flags": {"transmit": True},
+        "group_address_links": ["1/1/9"]}  # sends on the logic block's input GA
+    g = _view(src)
+    shallow = _all_senders(x.explain(g, _node(g, "light.decke"), depth=1))
+    deep = _all_senders(x.explain(g, _node(g, "light.decke"), depth=2))
+    assert "logic:1.1.1/CH-9" in shallow
+    assert shallow["logic:1.1.1/CH-9"]["ueber"].startswith("Zusatz-GA")
+    assert len(deep) >= len(shallow)

@@ -402,6 +402,10 @@ Quelle: `backend/app/tools.py` (`_dispatch_proxmox_live`, `_pick_proxmox_account
 - **WENN** der Assistent `get_proxmox_guest` mit dem Namen einer VM aufruft
 - **DANN** enthält das Ergebnis Status, Last, Verlauf und die letzten Aufgaben, aber weder Notizen, Log-Text noch Token
 
+#### Szenario: Wer schaltet eine Entität mit Zentral-Aus
+- **WENN** das Schalt-KO des Aktors neben der GA der Entität eine Zentral-GA empfängt, auf der ein Logikbaustein sendet
+- **DANN** nennt die Antwort über die Entität auch diesen Baustein, mit `ueber` „Zusatz-GA …“, aber keinen Sender auf GAs anderer KOs des Kanals
+
 #### Szenario: Mehrdeutiger Name
 - **WENN** ein Name als VM und als Container existiert
 - **DANN** nennt die Antwort die Kandidaten mit VMID und Node und rät nicht
@@ -492,6 +496,12 @@ Ist das Ziel ein Kanal oder Logikbaustein (z. B. eine DALI-Gruppe am Gateway), g
 Szenen und Dashboards wie bei einer Entität verfolgt. Das Ziel selbst erscheint nie als eigener Sender oder Empfänger. Ein Kanal ohne
 jede Gruppenadresse (z. B. ein einzelnes DALI-EVG) bekommt im `hinweis` den Rat, nach der DALI-Gruppe zu suchen. Andere Ziele (Gerät, GA,
 Automation, …) liefern ihre Nachbarn. **[Muss]**
+Bei einer Entität (`ha_entity`/`group`) zählen zusätzlich die **übrigen GAs desselben KOs**, an dem die Schalt-GA der Entität hängt (z. B. ein
+Zentral-Aus auf dem Schalt-KO eines DALI-Gateways): Sender darauf stehen im selben Abschnitt (`sicher`/`kannSenden`) mit `ueber` „Zusatz-GA
+<Adresse> am Kanal „…““. Ein Sender, der direkt auf der Entitäts-GA und zusätzlich auf einer Zusatz-GA sendet, erscheint einmal ohne `ueber`.
+Andere KOs desselben Kanals (Sperr-, Farbtemperaturobjekt) zählen nicht; fehlt `viaKo` an der Kante, gibt es keine Zusatz-GAs. Der `hinweis`
+erklärt „Zusatz-GA“ genau dann, wenn es welche gibt. Die Aktorbox selbst erscheint nicht als Sender ihrer Zusatz-GA. Die Telegramm-GAs
+stehen in der Reihenfolge direkte Sender-GAs, Zusatz-GAs mit Sender, Status-GAs. **[Muss]**
 
 Mit `include_telegrams` (nur echter Boolean) werden zusätzlich **live** per `knx/query_telegrams` die letzten Telegramme auf den GAs der Kette abgefragt:
 je GA eine Abfrage (`destinations`, `limit` 5, `start_time` = jetzt − 10 Tage) über eine Verbindung, höchstens 6 GAs (Sender-GAs zuerst) und 30

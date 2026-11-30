@@ -38,6 +38,8 @@ _LIMIT_NOTE = ("Grenze: Die Logikfunktion selbst und ETS-Parameter sind nicht be
                "Eingang sein, der nie sendet). Wer tatsächlich geschaltet hat, zeigen nur Telegramme "
                "(`include_telegrams`).")
 _NO_CHAIN_NOTE = "Für dieses Ziel kennt der Graph keine Verknüpfung."
+_EXTRA_NOTE = ("`ueber` mit \"Zusatz-GA\": Sender auf einer weiteren GA desselben Aktor-KOs, nicht auf der GA der "
+               "Entität.")
 _HINWEIS = f"{_UNKNOWN_NOTE} {_LIMIT_NOTE}"
 _UNLINKED_CHANNEL_NOTE = ("Dieser Kanal hat im Projekt keine Gruppenadresse. Das ist z. B. ein einzelnes DALI-EVG, das über "
                           "eine DALI-Gruppe des Gateways geschaltet wird: nach dem Gruppennamen suchen und den "
@@ -250,6 +252,25 @@ def _target_gas(index: _Index, node: dict) -> tuple[list[dict], list[dict], list
     return switch, state, sorted(entities.values(), key=lambda n: n["id"])
 
 
+def _extra_gas(index: _Index, switch: list[dict], skip: set[str]) -> list[tuple[dict, dict]]:
+    """-> [(extra GA, box)]: other GAs received by the same KO(s) as a switch GA of an entity.
+
+    The display graph folds KOs into boxes; `receives.attrs.viaKo` still names them. An extra GA shares at
+    least one KO with the switch GA. Without `viaKo` nothing is guessed. `skip` = GA ids already followed."""
+    found: dict[tuple[str, str], tuple[dict, dict]] = {}
+    for ga in switch:
+        for edge in index.outs(ga["id"], "receives"):
+            box, kos = index.nodes.get(edge["dst"]), set(edge["attrs"].get("viaKo") or [])
+            if box is None or not kos:
+                continue
+            for other in index.ins(box["id"], "receives"):
+                cand = index.nodes.get(other["src"])
+                if cand is None or cand["id"] in skip or not kos & set(other["attrs"].get("viaKo") or []):
+                    continue
+                found.setdefault((cand["id"], box["id"]), (cand, box))
+    return sorted(found.values(), key=lambda t: (t[0]["attrs"].get("address") or t[0]["id"], t[1]["id"]))
+
+
 def _ga_text(ga: dict) -> str:
     return f"{ga['attrs'].get('address') or ga['id']} {ga['label']}"
 
@@ -286,6 +307,20 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
             if target is not None and target["id"] != node["id"]:
                 col.add("statusEmpfaenger", target["id"], {**_ref(target), "zusammenfassung": _summary(target),
                                                            "ga": _ga_text(ga)})
+    extra_send: dict[str, dict] = {}
+    extras: list[tuple[dict, dict]] = []
+    if node["type"] in ("ha_entity", "group"):
+        extras = _extra_gas(index, switch, {g["id"] for g in switch + state})
+        for ga, box in extras:
+            _add_senders(index, col, ga, levels - 1, seen,
+                         via=f'Zusatz-GA {ga["attrs"].get("address") or ga["id"]} am Kanal "{box["label"]}"')
+            if index.ins(ga["id"], "sends"):
+                extra_send[ga["attrs"].get("address") or ga["id"]] = ga
+        for _ga, box in extras:  # the actuator box itself is no sender of its own extra GA
+            for section in ("sicher", "kannSenden"):
+                entry = col.lists[section].get(box["id"])
+                if entry is not None and str(entry.get("ueber", "")).startswith("Zusatz-GA"):
+                    del col.lists[section][box["id"]]
     # the target itself is no sender of its own chain (an actuator's switch KO often has the write flag)
     for section in ("sicher", "kannSenden"):
         col.lists[section].pop(node["id"], None)
@@ -327,10 +362,14 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
         hinweis = f"{_NO_CHAIN_NOTE} {hinweis}"
         if node["type"] == "channel" and not switch and not state:
             hinweis = f"{_UNLINKED_CHANNEL_NOTE} {hinweis}"
+    if extras:
+        hinweis = f"{hinweis} {_EXTRA_NOTE}"
     result["hinweis"] = hinweis
     gas = [{"address": a, "label": send_gas[a]["label"], "rolle": "sender"} for a in sorted(send_gas)]
-    gas += [{"address": a, "label": status_gas[a]["label"], "rolle": "status"} for a in sorted(status_gas)
+    gas += [{"address": a, "label": extra_send[a]["label"], "rolle": "sender"} for a in sorted(extra_send)
             if a not in send_gas]
+    gas += [{"address": a, "label": status_gas[a]["label"], "rolle": "status"} for a in sorted(status_gas)
+            if a not in send_gas and a not in extra_send]
     return _bound(result), gas
 
 
