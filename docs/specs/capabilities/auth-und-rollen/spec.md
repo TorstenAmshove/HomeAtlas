@@ -114,6 +114,9 @@ dort führt ungültiges Unicode wie jeder andere falsche Wert zu keinem Serverfe
 Ein Body, der nicht als JSON deklariert ist (z. B. `text/plain`), MUSS auch dann 422 ergeben, wenn er
 kein gültiges UTF-8 ist. Der zentrale 422-Handler ersetzt ungültige Bytes in der zurückgegebenen
 Eingabe durch U+FFFD; das gilt für alle Routen. **[Muss]** Als JSON deklariert ergibt `\xff` 400. **[Impl]**
+Lehnt die Eingabeprüfung einen JSON-Body mit `NaN`, `Infinity`, `-Infinity` oder einer zu großen Zahl
+(`1e999`) ab, MUSS die Antwort 422 mit gültigem JSON sein; die zurückgegebene Eingabe enthält diese Werte
+als Text (`"nan"`, `"inf"`, `"-inf"`), endliche Zahlen bleiben unverändert. Auch das gilt für alle Routen. **[Muss]**
 
 #### Szenario: Login mit einzelnem Surrogat
 - **WENN** `POST /api/auth/login` den Rohtext `{"username": "a\ud800", "password": "b"}` erhält
@@ -127,9 +130,14 @@ Eingabe durch U+FFFD; das gilt für alle Routen. **[Muss]** Als JSON deklariert 
 - **WENN** `POST /api/auth/login` mit `Content-Type: text/plain` den Body `a\xffb` erhält
 - **DANN** 422, `input` ist `a\ufffdb`
 
+#### Szenario: Nicht endliche Zahl
+- **WENN** `POST /api/auth/login` den Rohtext `{"username": NaN, "password": "x"}` erhält
+- **DANN** 422 für `username`, `input` ist `"nan"`
+
 Quelle: `backend/app/routes/auth.py` (`_Text`), `backend/app/main.py` (`_validation_error_handler`), Tests:
 `backend/tests/test_main_validation_errors.py::test_body_that_is_not_utf8_is_422_not_500`,
 `::test_valid_utf8_in_non_json_body_is_echoed_unchanged`, `::test_invalid_utf8_declared_as_json_stays_400`,
+`::test_non_finite_number_in_rejected_body_is_422_not_500`, `::test_finite_numbers_are_echoed_unchanged`,
 `backend/tests/test_auth_login.py::test_login_username_with_lone_surrogate_is_422_and_leaves_no_trace`,
 `::test_login_password_with_lone_surrogate_is_422`, `::test_login_username_with_lone_surrogate_is_422_while_ip_is_locked`,
 `::test_login_with_surrogate_pair_still_works`, `::test_password_change_with_lone_surrogate_is_422`,

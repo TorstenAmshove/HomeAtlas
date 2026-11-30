@@ -1,4 +1,6 @@
 """The 422 answer echoes the rejected input; it must stay renderable whatever that input contains."""
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -51,3 +53,30 @@ def test_valid_utf8_in_non_json_body_is_echoed_unchanged(temp_db):
 
 def test_invalid_utf8_declared_as_json_stays_400(temp_db):
     assert _login_bytes(b"\xff", "application/json").status_code == 400
+
+
+def _strict_json(resp):
+    """Like a browser: `NaN`/`Infinity` are not JSON (Python's parser would accept them)."""
+    def reject(constant):
+        raise AssertionError(f"not valid JSON: {constant}")
+    return json.loads(resp.text, parse_constant=reject)
+
+
+# Python's JSON parser accepts these, but they cannot be written back as JSON.
+@pytest.mark.parametrize("number, echoed", [
+    ("NaN", "nan"), ("Infinity", "inf"), ("-Infinity", "-inf"), ("1e999", "inf"),
+])
+@pytest.mark.parametrize("template", ["%s", '{"a": [%s]}'])
+def test_non_finite_number_in_rejected_body_is_422_not_500(temp_db, template, number, echoed):
+    resp = _login('{"username": %s, "password": "x"}' % (template % number))
+    assert resp.status_code == 422 and resp.headers["content-type"] == "application/json"
+    value = json.loads(template % f'"{echoed}"')
+    assert _strict_json(resp) == {"detail": [{"type": "string_type", "loc": ["body", "username"], "input": value,
+                                              "msg": "Input should be a valid string"}]}
+
+
+def test_finite_numbers_are_echoed_unchanged(temp_db):
+    resp = _login('{"username": [1.5, -0.25, 3, true, null], "password": "x"}')
+    assert resp.status_code == 422
+    # compare the text: in Python 1 == 1.0 == True
+    assert '"input": [1.5, -0.25, 3, true, null]' in resp.text
