@@ -604,3 +604,18 @@ def test_logic_inputs_respect_section_and_size_limits():
     assert len(inputs["items"]) <= 25 and inputs["total"] > 25 and inputs["truncated"] is True
     assert len(json.dumps(out, ensure_ascii=False)) <= 12000
     assert "ch:1.1.1/CH-4" in _all_senders(out)  # shortened before the senders, which answer the question
+
+
+def test_logic_inputs_are_shortened_before_possible_senders():
+    src = _logic_input_src()
+    for i in range(45):  # 5 that can send on the light's GA, 40 that only send on the logic block's input
+        ch, can_send = f"CH-{20 + i}", i < 5
+        src["project"]["devices"]["1.1.1"]["channels"][ch] = {"identifier": ch, "name": "N" * 150}
+        src["project"]["communication_objects"][f"kx{i}"] = {
+            "text": "S" * 100, "channel": ch, "device_address": "1.1.1",
+            "flags": {"transmit": True, "write": can_send}, "group_address_links": ["1/1/1" if can_send else "1/1/9"]}
+        src["project"]["devices"]["1.1.1"]["communication_object_ids"].append(f"kx{i}")
+    g = _view(src)
+    who = x.explain(g, _node(g, "light.decke"))["wer_schaltet"]
+    assert len(who["logikEingaenge"]["items"]) < 25  # the answer was too long, something had to go
+    assert len(who["kannSenden"]["items"]) == who["kannSenden"]["total"] == 5
