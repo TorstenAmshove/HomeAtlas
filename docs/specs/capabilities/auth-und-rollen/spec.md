@@ -111,6 +111,9 @@ protokolliert und bekommt auch bei aktiver Sperre 422 statt 429; die Antwort ist
 unbekannte Benutzer gleich. Gültige Surrogat-Paare (z. B. Emoji) bleiben erlaubt, ein Längenlimit
 entsteht nicht. **[Muss]** `totpCode`, `code` und `role` werden nicht gehasht oder ungeprüft gespeichert;
 dort führt ungültiges Unicode wie jeder andere falsche Wert zu keinem Serverfehler. **[Impl]**
+Ein Body, der nicht als JSON deklariert ist (z. B. `text/plain`), MUSS auch dann 422 ergeben, wenn er
+kein gültiges UTF-8 ist. Der zentrale 422-Handler ersetzt ungültige Bytes in der zurückgegebenen
+Eingabe durch U+FFFD; das gilt für alle Routen. **[Muss]** Als JSON deklariert ergibt `\xff` 400. **[Impl]**
 
 #### Szenario: Login mit einzelnem Surrogat
 - **WENN** `POST /api/auth/login` den Rohtext `{"username": "a\ud800", "password": "b"}` erhält
@@ -120,7 +123,13 @@ dort führt ungültiges Unicode wie jeder andere falsche Wert zu keinem Serverfe
 - **WENN** ein ADMIN einen gültigen Anzeigenamen und ein `newPassword` mit einzelnem Surrogat sendet
 - **DANN** 422, auch der Anzeigename bleibt unverändert
 
-Quelle: `backend/app/routes/auth.py` (`_Text`), Tests:
+#### Szenario: Rohe Bytes statt JSON
+- **WENN** `POST /api/auth/login` mit `Content-Type: text/plain` den Body `a\xffb` erhält
+- **DANN** 422, `input` ist `a\ufffdb`
+
+Quelle: `backend/app/routes/auth.py` (`_Text`), `backend/app/main.py` (`_validation_error_handler`), Tests:
+`backend/tests/test_main_validation_errors.py::test_body_that_is_not_utf8_is_422_not_500`,
+`::test_valid_utf8_in_non_json_body_is_echoed_unchanged`, `::test_invalid_utf8_declared_as_json_stays_400`,
 `backend/tests/test_auth_login.py::test_login_username_with_lone_surrogate_is_422_and_leaves_no_trace`,
 `::test_login_password_with_lone_surrogate_is_422`, `::test_login_username_with_lone_surrogate_is_422_while_ip_is_locked`,
 `::test_login_with_surrogate_pair_still_works`, `::test_password_change_with_lone_surrogate_is_422`,
