@@ -218,10 +218,10 @@ def _telegram_handler(per_ga: dict, seen: list, errors: dict | None = None):
     return handle
 
 
-def _tg(ga, source="1.1.1", value=True, direction="Incoming"):
+def _tg(ga, source="1.1.1", value=True, direction="Incoming", telegramtype="GroupValueWrite", payload=1):
     return {"timestamp": "2026-11-29T03:00:00+01:00", "source": source, "source_name": "MDT BE1", "destination": ga,
-            "destination_name": "Licht", "direction": direction, "telegramtype": "GroupValueWrite",
-            "payload": 1, "value": value}
+            "destination_name": "Licht", "direction": direction, "telegramtype": telegramtype,
+            "payload": payload, "value": value}
 
 
 def test_knx_telegrams_one_query_per_ga_with_limit_and_start_time(monkeypatch):
@@ -271,6 +271,18 @@ def test_knx_telegrams_outgoing_and_unknown_shape(monkeypatch):
     result = _with_server(monkeypatch, handler, lambda url: probe_auth.ha_knx_telegrams(url, {}, ["1/1/1", "1/1/2"]))
     assert result["ok"] and len(result["telegrams"]) == 1
     assert "Home Assistant selbst" in result["telegrams"][0]["richtung"]
+
+
+def test_knx_telegrams_ha_read_is_a_status_poll_without_value(monkeypatch):
+    # live on #274: HA's GroupValueRead (value null) is answered by the sensor ~40 ms later
+    handler = _telegram_handler({"1/1/1": {"telegrams": [
+        _tg("1/1/1", direction="Outgoing", telegramtype="GroupValueRead", value=None, payload=None),
+        _tg("1/1/1", direction="Incoming", telegramtype="GroupValueResponse", value=True)]}}, [])
+    result = _with_server(monkeypatch, handler, lambda url: probe_auth.ha_knx_telegrams(url, {}, ["1/1/1"]))
+    read, response = result["telegrams"]
+    assert "Status ab" in read["richtung"] and "Automation" not in read["richtung"]
+    assert read["wert"] == ""
+    assert response["richtung"] == "vom KNX-Bus" and response["wert"] == "true"
 
 
 def test_knx_telegrams_no_addresses_sends_nothing(monkeypatch):

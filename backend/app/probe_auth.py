@@ -1528,6 +1528,19 @@ def _short(value: object) -> str:
     return ha_redact(text)[:_KNX_TELEGRAM_VALUE_CHARS]
 
 
+def _knx_telegram_direction(direction: object, kind: str) -> str:
+    """Plain-language origin. Only an outgoing write is caused by HA itself (automation, script,
+    dashboard); an outgoing read is HA polling the state (start-up, state updater), live-checked on
+    #274: HA's GroupValueRead is answered by the sensor ~40 ms later."""
+    if str(direction or "").lower() != "outgoing":
+        return "vom KNX-Bus"
+    if kind == "GroupValueRead":
+        return "Home Assistant fragt den Status ab (Start oder Statusabgleich, keine Schaltung)"
+    if kind == "GroupValueResponse":
+        return "Home Assistant beantwortet eine Statusabfrage"
+    return "Home Assistant selbst (Automation/Skript/Dashboard als Ursache, kein Taster)"
+
+
 def _knx_telegram_rows(data: object) -> list[dict]:
     """Answer of `knx/query_telegrams` -> list of telegram dicts (a bare list is tolerated)."""
     rows = data.get("telegrams") if isinstance(data, dict) else data
@@ -1561,13 +1574,14 @@ async def ha_knx_telegrams(url: str, account: dict, addresses: list[str],
                 errors.append(message)
             continue
         for row in _knx_telegram_rows(result["data"])[:limit]:
-            outgoing = str(row.get("direction") or "").lower() == "outgoing"
+            kind = str(row.get("telegramtype") or "")
+            value = row.get("value") if row.get("value") is not None else row.get("payload")
             telegrams.append({
                 "zeit": _short(row.get("timestamp")), "ga": ga, "gaName": _short(row.get("destination_name")),
                 "absender": _short(row.get("source")), "absenderName": _short(row.get("source_name")),
-                "richtung": "Home Assistant selbst (Automation/Dashboard als Ursache, kein Taster)" if outgoing
-                else "vom KNX-Bus", "typ": _short(row.get("telegramtype")),
-                "wert": _short(row.get("value") if row.get("value") is not None else row.get("payload"))})
+                "richtung": _knx_telegram_direction(row.get("direction"), kind), "typ": _short(kind),
+                # a GroupValueRead carries no value: empty, never the text "null"
+                "wert": "" if value is None or kind == "GroupValueRead" else _short(value)})
     if len(telegrams) > _KNX_TELEGRAMS_TOTAL:
         telegrams, truncated = telegrams[:_KNX_TELEGRAMS_TOTAL], True
     return {"ok": True, "error": "", "telegrams": telegrams, "truncated": truncated, "errors": errors}
