@@ -1,6 +1,6 @@
 # ADR-0029: KNX-Verknüpfungen für den Assistenten (`explain_links`) und Live-Telegramme
 
-- **Status:** Vorgeschlagen, ergänzt ADR-0028
+- **Status:** Akzeptiert, ergänzt ADR-0028
 - **Datum:** 2026-11-29
 
 ## Kontext

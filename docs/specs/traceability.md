@@ -194,4 +194,4 @@ die auf das ADR verlinken.
 | [ADR-0026](../adr/0026-unifi-port-vlans-netzaufloesung.md) | Akzeptiert, ergänzt ADR-0025 | L2 |  |
 | [ADR-0027](../adr/0027-unifi-geraete-uplink-und-gateway-ports.md) | Akzeptiert, ergänzt ADR-0025 und ADR-0026 | L2 |  |
 | [ADR-0028](../adr/0028-lesende-ha-knx-zugriffe-und-verknuepfungsgraph.md) | Akzeptiert, ergänzt ADR-0025 | L2 |  |
-| [ADR-0029](../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md) | Vorgeschlagen, ergänzt ADR-0028 | L2, L3, K1 |  |
+| [ADR-0029](../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md) | Akzeptiert, ergänzt ADR-0028 | L2, L3, K1 |  |

@@ -502,7 +502,8 @@ Telegramme, Werte auf 80 Zeichen gekürzt und geschwärzt (`GroupValueRead` ohne
 Adresse auf Gerät und Kanal des Graphen aufgelöst, sonst gilt der Name von Home Assistant. Das Konto kommt nur über den Opt-in „Zum Auslesen verwenden“
 (`accountId` bei mehreren); ein Fehler dort lässt den Graphteil gültig (`telegramsError`). Telegramme werden **nie** im Graphen oder einer eigenen
 Tabelle gespeichert; als Teil eines Chat-Ergebnisses stehen sie wie die HA-Logbuch-Ergebnisse in der Chat-Historie. **[Muss]**
-Die Form von `knx/query_telegrams` ist aus dem Home-Assistant-Quellcode 2026.11.3 belegt, live noch nicht abgenommen **[Impl]**.
+Die Form von `knx/query_telegrams` ist aus dem Home-Assistant-Quellcode 2026.11.3 belegt und am 30.11.2026 live abgenommen
+(#274: GA 8/1/11 und „Wer schaltet 100 Spots?“ über Entität und DALI-Gruppenkanal, Statusabfragen von HA richtig benannt) **[Impl]**.
 
 #### Szenario: Wer schaltet die Deckenlampe
 - **WENN** das LLM `explain_links` mit `query=light.decke` ruft
