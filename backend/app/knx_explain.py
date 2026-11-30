@@ -35,9 +35,14 @@ _UNKNOWN_NOTE = ("`?` in einem Text steht für die Bezeichnung aus der ETS, die 
                  "KO-Nummer (`KO <n>`) findet man den Eingang in der ETS.")
 _LIMIT_NOTE = ("Grenze: Die Logikfunktion selbst und ETS-Parameter sind nicht bekannt. `sicher` sendet laut Projekt; "
                "`kannSenden` kann senden (das Projekt zeigt nur Schreib- und Übertragen-Flag, es kann auch ein "
-               "Eingang sein, der nie sendet). Wer tatsächlich geschaltet hat, zeigen nur Telegramme "
+               "Eingang sein, der nie sendet). Ein Eintrag mit `ueber` \"Logik …\" sendet auf einen Eingang des "
+               "genannten Logikbausteins, nicht auf das Ziel: nicht als Schalter des Ziels nennen; ob er es über die "
+               "Logik beeinflusst, ist nicht bekannt. Wer tatsächlich geschaltet hat, zeigen nur Telegramme "
                "(`include_telegrams`).")
 _NO_CHAIN_NOTE = "Für dieses Ziel kennt der Graph keine Verknüpfung."
+_EXTRA_NOTE = ("`ueber` mit \"Zusatz-GA\": Der Eintrag sendet auf die GA in `ga` (er hört nicht auf sie). Dieselben "
+               "Empfänger-KOs empfangen sie direkt, ohne Umweg über die GA der Entität. Ein Schreibtelegramm darauf "
+               "erreicht auch dieses Ziel und zählt bei der Frage mit, wer zuletzt geschaltet hat.")
 _HINWEIS = f"{_UNKNOWN_NOTE} {_LIMIT_NOTE}"
 _UNLINKED_CHANNEL_NOTE = ("Dieser Kanal hat im Projekt keine Gruppenadresse. Das ist z. B. ein einzelnes DALI-EVG, das über "
                           "eine DALI-Gruppe des Gateways geschaltet wird: nach dem Gruppennamen suchen und den "
@@ -183,10 +188,12 @@ def _add_ga(entry: dict, ga: dict) -> None:
         entry["ga"].append(text)
 
 
-def _add_senders(index: _Index, col: _Collector, ga: dict, depth_left: int, seen: set[str], via: str = "") -> None:
+def _add_senders(index: _Index, col: _Collector, ga: dict, depth_left: int, seen: set[str], via: str = "",
+                 skip: frozenset[str] = frozenset()) -> None:
+    """`skip` = boxes that do not count as senders on `ga` itself (not passed on to logic inputs)."""
     for edge in index.ins(ga["id"], "sends"):
         node = index.nodes.get(edge["src"])
-        if node is None:
+        if node is None or node["id"] in skip:
             continue
         section = "kannSenden" if edge["attrs"].get("derived") else "sicher"
         entry = col.add(section, node["id"], _sender_entry(node, via))
@@ -198,7 +205,9 @@ def _add_senders(index: _Index, col: _Collector, ga: dict, depth_left: int, seen
                 if rec["type"] == "receives":
                     in_ga = index.nodes.get(rec["src"])
                     if in_ga is not None:
-                        _add_senders(index, col, in_ga, depth_left - 1, seen, via=f"Logik {node['label']}")
+                        _add_senders(index, col, in_ga, depth_left - 1, seen,
+                                     via=f"Logik {node['label']}: sendet nur auf deren Eingang, schaltet das Ziel "
+                                         "nicht direkt")
 
 
 def _add_actors(index: _Index, col: _Collector, node: dict, depth_left: int, seen: set[str]) -> None:
@@ -250,6 +259,35 @@ def _target_gas(index: _Index, node: dict) -> tuple[list[dict], list[dict], list
     return switch, state, sorted(entities.values(), key=lambda n: n["id"])
 
 
+def _receiver_kos(index: _Index, ga: dict) -> set[str]:
+    return {ko for edge in index.outs(ga["id"], "receives") for ko in edge["attrs"].get("viaKo") or []}
+
+
+def _extra_gas(index: _Index, switch: list[dict], skip: set[str]) -> list[tuple[dict, dict]]:
+    """-> [(extra GA, box)]: other GAs that also switch what a switch GA of an entity switches.
+
+    The display graph folds KOs into boxes; `receives.attrs.viaKo` still names them. Sharing one KO is not
+    enough, because it has no direction: a central GA switches the light, but the light's GA does not switch
+    everything the central GA does. So an extra GA must reach every pure receiver KO of the switch GA.
+    Receivers that may also send are left out: a button that listens for the status is no actuator, and its
+    other GAs switch something else. `flags` is the union over the edge's KOs, so a mixed edge is left out
+    too. Without `viaKo` nothing is guessed. `skip` = GA ids already followed."""
+    found: dict[tuple[str, str], tuple[dict, dict]] = {}
+    for ga in switch:
+        pure = [e for e in index.outs(ga["id"], "receives")
+                if e["dst"] in index.nodes and "transmit" not in (e["attrs"].get("flags") or [])]
+        required = {ko for e in pure for ko in e["attrs"].get("viaKo") or []}
+        if not required:
+            continue
+        for edge in pure:
+            box = index.nodes[edge["dst"]]
+            for other in index.ins(box["id"], "receives"):
+                cand = index.nodes.get(other["src"])
+                if cand is not None and cand["id"] not in skip and required <= _receiver_kos(index, cand):
+                    found.setdefault((cand["id"], box["id"]), (cand, box))
+    return sorted(found.values(), key=lambda t: (t[0]["attrs"].get("address") or t[0]["id"], t[1]["id"]))
+
+
 def _ga_text(ga: dict) -> str:
     return f"{ga['attrs'].get('address') or ga['id']} {ga['label']}"
 
@@ -286,6 +324,18 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
             if target is not None and target["id"] != node["id"]:
                 col.add("statusEmpfaenger", target["id"], {**_ref(target), "zusammenfassung": _summary(target),
                                                            "ga": _ga_text(ga)})
+    extra_send: dict[str, dict] = {}
+    extras: list[tuple[dict, dict]] = []
+    if node["type"] in ("ha_entity", "group"):
+        extras = _extra_gas(index, switch, {g["id"] for g in switch + state})
+        # an actuator box is no sender of its own extra GA
+        boxes = frozenset(box["id"] for _ga, box in extras)
+        for ga, box in extras:
+            _add_senders(index, col, ga, levels - 1, seen, skip=boxes,
+                         via=f'Zusatz-GA {ga["attrs"].get("address") or ga["id"]} am Kanal "{box["label"]}": '
+                             "sendet darauf, erreicht damit auch das Ziel")
+            if any(e["src"] not in boxes for e in index.ins(ga["id"], "sends")):
+                extra_send[ga["attrs"].get("address") or ga["id"]] = ga
     # the target itself is no sender of its own chain (an actuator's switch KO often has the write flag)
     for section in ("sicher", "kannSenden"):
         col.lists[section].pop(node["id"], None)
@@ -327,10 +377,14 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
         hinweis = f"{_NO_CHAIN_NOTE} {hinweis}"
         if node["type"] == "channel" and not switch and not state:
             hinweis = f"{_UNLINKED_CHANNEL_NOTE} {hinweis}"
+    if extras:
+        hinweis = f"{hinweis} {_EXTRA_NOTE}"
     result["hinweis"] = hinweis
     gas = [{"address": a, "label": send_gas[a]["label"], "rolle": "sender"} for a in sorted(send_gas)]
-    gas += [{"address": a, "label": status_gas[a]["label"], "rolle": "status"} for a in sorted(status_gas)
+    gas += [{"address": a, "label": extra_send[a]["label"], "rolle": "sender"} for a in sorted(extra_send)
             if a not in send_gas]
+    gas += [{"address": a, "label": status_gas[a]["label"], "rolle": "status"} for a in sorted(status_gas)
+            if a not in send_gas and a not in extra_send]
     return _bound(result), gas
 
 

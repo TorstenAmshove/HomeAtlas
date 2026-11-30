@@ -492,6 +492,20 @@ Ist das Ziel ein Kanal oder Logikbaustein (z. B. eine DALI-Gruppe am Gateway), g
 Szenen und Dashboards wie bei einer Entität verfolgt. Das Ziel selbst erscheint nie als eigener Sender oder Empfänger. Ein Kanal ohne
 jede Gruppenadresse (z. B. ein einzelnes DALI-EVG) bekommt im `hinweis` den Rat, nach der DALI-Gruppe zu suchen. Andere Ziele (Gerät, GA,
 Automation, …) liefern ihre Nachbarn. **[Muss]**
+Bei einer Entität (`ha_entity`/`group`) zählen zusätzlich **Zusatz-GAs**: andere GAs, die **alle reinen Empfänger-KOs** (Empfangskante
+ohne Sende-Flag) einer Schalt-GA der Entität erreichen, z. B. ein Zentral-Aus auf dem Schalt-KO eines DALI-Gateways. Ein einzelnes gemeinsames
+KO reicht nicht, denn es sagt nichts über die Richtung: Die Zentral-GA schaltet die Lampe, die GA der Lampe aber nicht alles, was die
+Zentral-GA schaltet. Empfänger, die auch senden dürfen (z. B. ein Taster, der den Status mithört), zählen dabei nicht, ebenso Kanten,
+die solche KOs mit anderen zusammenfassen. Andere KOs desselben Kanals (Sperr-, Farbtemperaturobjekt) begründen keine Zusatz-GA; fehlt
+`viaKo` an der Kante, gibt es keine. Sender auf einer Zusatz-GA stehen im selben Abschnitt (`sicher`/`kannSenden`) mit `ueber` „Zusatz-GA
+<Adresse> am Kanal „…“: sendet darauf, erreicht damit auch das Ziel“. Sender auf dem Eingang eines Logikbausteins tragen „Logik <Name>:
+sendet nur auf deren Eingang, schaltet das Ziel nicht direkt“. Richtung und Wirkung stehen so direkt am Eintrag, weil das Modell sie aus
+dem `hinweis` allein verwechselt hat (live auf #284). Ein Sender, der direkt auf der Entitäts-GA und zusätzlich auf einer Zusatz-GA sendet, erscheint einmal ohne
+`ueber`. Der `hinweis` erklärt „Zusatz-GA“ genau dann, wenn es welche gibt: Der Eintrag sendet auf diese GA, und ein Schreibtelegramm
+darauf erreicht auch das Ziel. Er sagt außerdem immer, dass ein Eintrag mit `ueber` „Logik …“ auf einen Eingang des Logikbausteins
+sendet, nicht auf das Ziel. Die Aktorbox selbst zählt nicht als Sender ihrer Zusatz-GA.
+Die Telegramm-GAs stehen in der Reihenfolge direkte Sender-GAs, Zusatz-GAs mit mindestens einem anderen Sender als der Aktorbox,
+Status-GAs. **[Muss]**
 
 Mit `include_telegrams` (nur echter Boolean) werden zusätzlich **live** per `knx/query_telegrams` die letzten Telegramme auf den GAs der Kette abgefragt:
 je GA eine Abfrage (`destinations`, `limit` 5, `start_time` = jetzt − 10 Tage) über eine Verbindung, höchstens 6 GAs (Sender-GAs zuerst) und 30
@@ -512,6 +526,14 @@ Die Form von `knx/query_telegrams` ist aus dem Home-Assistant-Quellcode 2026.11.
 #### Szenario: Wer schaltet einen Aktorkanal
 - **WENN** der Name einen Kanal trifft (z. B. „100 Spots“ an einem DALI-Gateway)
 - **DANN** nennt die Antwort die Taster auf seinen Schalt-GAs, die gebundenen HA-Entitäten und die Automationen/Skripte/Szenen/Dashboards darauf
+
+#### Szenario: Wer schaltet eine Entität mit Zentral-Aus
+- **WENN** das Schalt-KO des Aktors neben der GA der Entität eine Zentral-GA empfängt, auf der ein Logikbaustein sendet
+- **DANN** nennt die Antwort über die Entität auch diesen Baustein, mit `ueber` „Zusatz-GA …“, aber keinen Sender auf GAs anderer KOs des Kanals
+
+#### Szenario: Zentral-Entität
+- **WENN** eine Entität an einer Zentral-GA hängt, die mehrere Lampen-KOs empfangen, und jede Lampe eine eigene Schalt-GA hat
+- **DANN** nennt die Antwort die Sender auf der Zentral-GA, aber nicht die Sender auf den GAs der einzelnen Lampen
 
 #### Szenario: Mehrdeutiger Name
 - **WENN** der Name mehrere Knoten trifft
