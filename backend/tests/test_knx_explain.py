@@ -263,10 +263,10 @@ def test_logic_inputs_followed_with_depth():
     g = _view(src)
     deep = x.explain(g, _node(g, "light.decke"), depth=2)
     assert "logic:1.1.1/CH-9" in _ids(deep["wer_schaltet"]["kannSenden"]) + _ids(deep["wer_schaltet"]["sicher"])
-    items = deep["wer_schaltet"]["sicher"]["items"] + deep["wer_schaltet"]["kannSenden"]["items"]
-    assert any(i.get("ueber") for i in items)  # the sender behind the logic input, marked as such
+    inputs = deep["wer_schaltet"]["logikEingaenge"]["items"]
+    assert inputs and all(i["ueber"].startswith("Logik ") for i in inputs)
     shallow = x.explain(g, _node(g, "light.decke"), depth=1)
-    assert not any(i.get("ueber") for i in shallow["wer_schaltet"]["sicher"]["items"])
+    assert shallow["wer_schaltet"]["logikEingaenge"]["items"] == []
 
 
 def test_resolve_sender():
@@ -328,6 +328,7 @@ def test_sender_on_direct_and_extra_ga_listed_once_without_ueber():
 
 def test_extra_gas_missing_viako_adds_nothing():
     g = _view(_central_src())
+    assert "logic:1.1.1/CH-9" in _all_senders(x.explain(g, _node(g, "light.decke")))
     for edge in g["edges"]:
         edge["attrs"].pop("viaKo", None)
     out = x.explain(g, _node(g, "light.decke"))
@@ -376,11 +377,11 @@ def test_extra_gas_logic_sender_respects_depth():
         "text": "Praesenz", "channel": "CH-5", "device_address": "1.1.1", "flags": {"transmit": True},
         "group_address_links": ["1/1/9"]}  # sends on the logic block's input GA
     g = _view(src)
-    shallow = _all_senders(x.explain(g, _node(g, "light.decke"), depth=1))
-    deep = _all_senders(x.explain(g, _node(g, "light.decke"), depth=2))
-    assert shallow["logic:1.1.1/CH-9"]["ueber"].startswith("Zusatz-GA")
-    assert "ch:1.1.1/CH-5" not in shallow
-    assert deep["ch:1.1.1/CH-5"]["ueber"].startswith("Logik ")
+    shallow = x.explain(g, _node(g, "light.decke"), depth=1)
+    deep = x.explain(g, _node(g, "light.decke"), depth=2)
+    assert _all_senders(shallow)["logic:1.1.1/CH-9"]["ueber"].startswith("Zusatz-GA")
+    assert _ids(shallow["wer_schaltet"]["logikEingaenge"]) == []
+    assert "ch:1.1.1/CH-5" in _ids(deep["wer_schaltet"]["logikEingaenge"])
 
 
 def test_extra_ga_with_only_the_actuator_itself_sending_is_no_telegram_ga():
@@ -468,10 +469,11 @@ def test_ueber_itself_says_direction_and_effect():
         "text": "Praesenz", "channel": "CH-5", "device_address": "1.1.1", "flags": {"transmit": True},
         "group_address_links": ["1/1/9"]}  # sends on the logic block's input GA
     g = _view(src)
-    senders = _all_senders(x.explain(g, _node(g, "light.decke"), depth=2))
-    assert senders["logic:1.1.1/CH-9"]["ueber"] == (
+    out = x.explain(g, _node(g, "light.decke"), depth=2)
+    assert _all_senders(out)["logic:1.1.1/CH-9"]["ueber"] == (
         'Zusatz-GA 15/7/5 am Kanal "Ausgang ?": sendet darauf, erreicht damit auch das Ziel')
-    assert senders["ch:1.1.1/CH-5"]["ueber"] == (
+    inputs = {i["nodeId"]: i for i in out["wer_schaltet"]["logikEingaenge"]["items"]}
+    assert inputs["ch:1.1.1/CH-5"]["ueber"] == (
         "Logik Logik: sendet nur auf deren Eingang, schaltet das Ziel nicht direkt")
 
 
@@ -502,6 +504,17 @@ def test_extra_ga_bound_in_home_assistant_is_a_telegram_ga_after_ets_senders():
     assert [a["address"] for a in gas] == ["1/1/1", "15/7/5", "15/7/1", "1/1/2"]
 
 
+def test_ga_bound_only_to_a_sensor_is_none_home_assistant_sends_on():
+    for entity, expected in (("button.zentral", True), ("sensor.zentral", False)):  # a sensor only reads
+        src = _central_src()
+        src["project"]["group_addresses"]["15/7/1"] = {"name": "Z", "address": "15/7/1", "identifier": "G-15/7/1"}
+        src["project"]["communication_objects"]["ko3"]["group_address_links"].append("15/7/1")
+        _bind(src, "15/7/1", entity)
+        g = _view(src)
+        _, gas = x.explain_full(g, _node(g, "light.decke"))
+        assert ("15/7/1" in [a["address"] for a in gas]) is expected
+
+
 def test_direct_gas_come_before_extra_gas_even_without_ets_sender():
     src = _central_src()
     src["project"]["communication_objects"]["ko1"]["group_address_links"] = ["1/1/9"]
@@ -516,3 +529,78 @@ def test_channel_target_asks_gas_home_assistant_can_send_on_but_no_others():
     g = _view(src)  # the actuator receives 1/1/1 (bound to light.decke) and 1/1/3 (not bound, no sender)
     _, gas = x.explain_full(g, x.resolve(g, node_id="ch:1.1.2/CH-1")["node"])
     assert [a["address"] for a in gas] == ["1/1/1"]
+
+
+def _logic_input_src(*extra_links, write=False):
+    """CH-5 sends on the input GA (1/1/9) of the logic block that sends on the central GA 15/7/5. Each entry of
+    `extra_links` is one more KO of CH-5 that sends on that GA."""
+    src = _central_src()
+    for i, links in enumerate((["1/1/9"], *[[a] for a in extra_links])):
+        src["project"]["communication_objects"][f"kl{i}"] = {
+            "text": "Praesenz", "channel": "CH-5", "device_address": "1.1.1",
+            "flags": {"transmit": True, "write": write}, "group_address_links": links}
+        src["project"]["devices"]["1.1.1"]["communication_object_ids"].append(f"kl{i}")
+    return src
+
+
+def test_logic_input_is_listed_apart_from_senders():
+    for write, confidence in ((False, "sicher"), (True, "kannSenden")):
+        g = _view(_logic_input_src(write=write))
+        out = x.explain(g, _node(g, "light.decke"))
+        assert "ch:1.1.1/CH-5" not in _all_senders(out)
+        entry = next(i for i in out["wer_schaltet"]["logikEingaenge"]["items"] if i["nodeId"] == "ch:1.1.1/CH-5")
+        assert entry["sendet"] == confidence
+
+
+def test_sender_that_is_also_a_logic_input_stays_a_sender():
+    for extra in ("1/1/1", "15/7/5"):  # directly and through the extra GA, whatever is found first
+        g = _view(_logic_input_src(extra))
+        out = x.explain(g, _node(g, "light.decke"))
+        assert "ch:1.1.1/CH-5" in _all_senders(out)
+        assert "ch:1.1.1/CH-5" not in _ids(out["wer_schaltet"]["logikEingaenge"])
+
+
+def test_logic_block_that_feeds_itself_is_only_a_sender():
+    src = _central_src()
+    src["project"]["communication_objects"]["kself"] = {
+        "text": "Ausgang B", "channel": "CH-9", "device_address": "1.1.1", "flags": {"transmit": True},
+        "group_address_links": ["1/1/9"]}  # the logic block sends on its own input GA
+    src["project"]["devices"]["1.1.1"]["communication_object_ids"].append("kself")
+    g = _view(src)
+    out = x.explain(g, _node(g, "light.decke"))
+    assert "logic:1.1.1/CH-9" in _all_senders(out)
+    assert "logic:1.1.1/CH-9" not in _ids(out["wer_schaltet"]["logikEingaenge"])
+
+
+def test_target_is_not_its_own_logic_input():
+    src = _logic_input_src()
+    src["project"]["communication_objects"]["ko9"]["group_address_links"] = []  # CH-5 is no sender for CH-1 itself
+    src["project"]["communication_objects"]["kout"] = {  # the logic block switches CH-1 ...
+        "text": "Ausgang C", "channel": "CH-9", "device_address": "1.1.1", "flags": {"transmit": True},
+        "group_address_links": ["1/1/1"]}
+    src["project"]["communication_objects"]["kstat"] = {  # ... and CH-1 reports back on the block's input
+        "text": "Rueck", "channel": "CH-1", "device_address": "1.1.2", "flags": {"transmit": True},
+        "group_address_links": ["1/1/9"]}
+    src["project"]["devices"]["1.1.1"]["communication_object_ids"].append("kout")
+    src["project"]["devices"]["1.1.2"]["communication_object_ids"].append("kstat")
+    g = _view(src)
+    out = x.explain(g, x.resolve(g, node_id="ch:1.1.2/CH-1")["node"])
+    inputs = _ids(out["wer_schaltet"]["logikEingaenge"])
+    assert "ch:1.1.1/CH-5" in inputs and "ch:1.1.2/CH-1" not in inputs
+
+
+def test_logic_inputs_respect_section_and_size_limits():
+    src = _logic_input_src()
+    for i in range(40):
+        ch = f"CH-{20 + i}"
+        src["project"]["devices"]["1.1.1"]["channels"][ch] = {"identifier": ch, "name": "N" * 150}
+        src["project"]["communication_objects"][f"kx{i}"] = {
+            "text": "S" * 100, "channel": ch, "device_address": "1.1.1", "flags": {"transmit": True},
+            "group_address_links": ["1/1/9"]}
+        src["project"]["devices"]["1.1.1"]["communication_object_ids"].append(f"kx{i}")
+    g = _view(src)
+    out = x.explain(g, _node(g, "light.decke"))
+    inputs = out["wer_schaltet"]["logikEingaenge"]
+    assert len(inputs["items"]) <= 25 and inputs["total"] > 25 and inputs["truncated"] is True
+    assert len(json.dumps(out, ensure_ascii=False)) <= 12000
+    assert "ch:1.1.1/CH-4" in _all_senders(out)  # shortened before the senders, which answer the question

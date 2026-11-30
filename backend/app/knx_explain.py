@@ -11,6 +11,8 @@ Rules that matter:
 - **Sure senders and "can send" are kept apart.** A `sends` edge without `derived` is a sender according to
   the project; with `derived` the project only shows write + transmit flags (a toggle button, but also an
   input that never sends). The answer words this neutrally and never states which one it is.
+- **Senders reach the target, logic inputs do not.** Whoever only sends on an input of a logic block is listed in
+  `logikEingaenge`, never as a sender: the chat kept naming them as switches while they shared one list (#284).
 - **The limit is stated:** the logic function itself and ETS parameters are not known to the graph.
 - **Bounded:** at most `_SECTION_MAX` entries per section, `_RESULT_MAX_CHARS` overall; cuts are flagged
   (`truncated`, `total`) so the model asks a narrower question.
@@ -35,9 +37,9 @@ _UNKNOWN_NOTE = ("`?` in einem Text steht für die Bezeichnung aus der ETS, die 
                  "KO-Nummer (`KO <n>`) findet man den Eingang in der ETS.")
 _LIMIT_NOTE = ("Grenze: Die Logikfunktion selbst und ETS-Parameter sind nicht bekannt. `sicher` sendet laut Projekt; "
                "`kannSenden` kann senden (das Projekt zeigt nur Schreib- und Übertragen-Flag, es kann auch ein "
-               "Eingang sein, der nie sendet). Ein Eintrag mit `ueber` \"Logik …\" sendet auf einen Eingang des "
-               "genannten Logikbausteins, nicht auf das Ziel: nicht als Schalter des Ziels nennen; ob er es über die "
-               "Logik beeinflusst, ist nicht bekannt. Wer tatsächlich geschaltet hat, zeigen nur Telegramme "
+               "Eingang sein, der nie sendet). `logikEingaenge` senden nur auf einen Eingang des genannten "
+               "Logikbausteins, nicht auf das Ziel: nicht als Schalter des Ziels nennen; ob sie es über die Logik "
+               "beeinflussen, ist nicht bekannt (`sendet`: `sicher` oder `kannSenden`). Wer tatsächlich geschaltet hat, zeigen nur Telegramme "
                "(`include_telegrams`).")
 _NO_CHAIN_NOTE = "Für dieses Ziel kennt der Graph keine Verknüpfung."
 _EXTRA_NOTE = ("`ueber` mit \"Zusatz-GA\": Der Eintrag sendet auf die GA in `ga` (er hört nicht auf sie). Dieselben "
@@ -139,7 +141,7 @@ def resolve(graph: dict, query: str = "", node_id: str = "") -> dict:
 class _Collector:
     def __init__(self) -> None:
         self.lists: dict[str, dict[str, dict]] = {k: {} for k in (
-            "sicher", "kannSenden", "automationen", "skripte", "szenen", "dashboards", "empfaenger",
+            "sicher", "kannSenden", "logikEingaenge", "automationen", "skripte", "szenen", "dashboards", "empfaenger",
             "statusEmpfaenger", "loestAus", "bedingungIn")}
 
     def add(self, section: str, key: str, entry: dict) -> dict:
@@ -189,14 +191,17 @@ def _add_ga(entry: dict, ga: dict) -> None:
 
 
 def _add_senders(index: _Index, col: _Collector, ga: dict, depth_left: int, seen: set[str], via: str = "",
-                 skip: frozenset[str] = frozenset()) -> None:
-    """`skip` = boxes that do not count as senders on `ga` itself (not passed on to logic inputs)."""
+                 skip: frozenset[str] = frozenset(), logic_input: bool = False) -> None:
+    """`skip` = boxes that do not count as senders on `ga` itself (not passed on to logic inputs).
+    `logic_input` = `ga` is an input of a logic block, so its senders do not reach the target."""
     for edge in index.ins(ga["id"], "sends"):
         node = index.nodes.get(edge["src"])
         if node is None or node["id"] in skip:
             continue
-        section = "kannSenden" if edge["attrs"].get("derived") else "sicher"
-        entry = col.add(section, node["id"], _sender_entry(node, via))
+        confidence = "kannSenden" if edge["attrs"].get("derived") else "sicher"
+        entry = col.add("logikEingaenge" if logic_input else confidence, node["id"], _sender_entry(node, via))
+        if logic_input and entry.get("sendet") != "sicher":  # one sure edge is enough
+            entry["sendet"] = confidence
         _add_ga(entry, ga)
         if node["type"] == "logic" and depth_left > 0 and node["id"] not in seen:
             seen.add(node["id"])
@@ -205,7 +210,7 @@ def _add_senders(index: _Index, col: _Collector, ga: dict, depth_left: int, seen
                 if rec["type"] == "receives":
                     in_ga = index.nodes.get(rec["src"])
                     if in_ga is not None:
-                        _add_senders(index, col, in_ga, depth_left - 1, seen,
+                        _add_senders(index, col, in_ga, depth_left - 1, seen, logic_input=True,
                                      via=f"Logik {node['label']}: sendet nur auf deren Eingang, schaltet das Ziel "
                                          "nicht direkt")
 
@@ -350,8 +355,11 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
             elif _ha_can_send(index, ga):
                 extra_ha[ga["attrs"].get("address") or ga["id"]] = ga
     # the target itself is no sender of its own chain (an actuator's switch KO often has the write flag)
-    for section in ("sicher", "kannSenden"):
+    for section in ("sicher", "kannSenden", "logikEingaenge"):
         col.lists[section].pop(node["id"], None)
+    # only complete now: whoever reaches the target in any way is a sender, not just a logic input
+    for sender in (*col.lists["sicher"], *col.lists["kannSenden"]):
+        col.lists["logikEingaenge"].pop(sender, None)
     for ent in entities:
         seen.add(ent["id"])
     for ent in entities:
@@ -381,7 +389,7 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
     if node["type"] in ("channel", "logic"):
         result["haEntitaeten"] = _section([_with_note({**_ref(e)}, e) for e in entities])
     result["wer_schaltet"] = {k: _section(lists[k]) for k in (
-        "sicher", "kannSenden", "automationen", "skripte", "szenen", "dashboards", "empfaenger")}
+        "sicher", "kannSenden", "logikEingaenge", "automationen", "skripte", "szenen", "dashboards", "empfaenger")}
     result["status_geht_an"] = {"empfaenger": _section(lists["statusEmpfaenger"]),
                                 "automationenLoesenAus": _section(lists["loestAus"]),
                                 "automationenPruefenBedingung": _section(lists["bedingungIn"])}
@@ -420,7 +428,7 @@ def _neighbours(index: _Index, node: dict) -> dict:
 def _lists_of(result: dict) -> list[list]:
     """Every capped list in trimming order: what is least essential first."""
     who, status = result.get("wer_schaltet") or {}, result.get("status_geht_an") or {}
-    order = [who.get("kannSenden"), who.get("dashboards"), who.get("szenen"),
+    order = [who.get("logikEingaenge"), who.get("kannSenden"), who.get("dashboards"), who.get("szenen"),
              status.get("automationenPruefenBedingung"), status.get("automationenLoesenAus"),
              status.get("empfaenger"), who.get("empfaenger"), who.get("skripte"), who.get("sicher"),
              who.get("automationen")]
