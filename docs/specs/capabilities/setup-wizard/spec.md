@@ -128,7 +128,8 @@ password}], accounts: [{label, category = "login", username, secret, url, notes}
 Antwort `{ok: true, systems: <Anzahl neu angelegter Geräte>, merged: <Anzahl mit vorhandener Zeile
 zusammengeführter Geräte>, accounts: <Anzahl aller angelegten Konten, Gerätezugänge und freie Konten>}`.
 Das Setup läuft nur einmal: ist `setupCompleted` schon `true`, MUSS `POST /api/setup` mit 409
-antworten und nichts schreiben (Reihenfolge der Prüfungen: Anmeldung/Rolle 401/403, Body 422, dann 409).
+antworten und nichts schreiben (Reihenfolge der Prüfungen: Anmeldung/Rolle 401/403, Body 422, dann 409; nur kaputtes JSON und
+einzelne Surrogate ([D7](../../constitution.md)) werden schon vor der Anmeldung mit 422 abgelehnt).
 Ohne `await` zwischen Prüfung und Speichern ist der Handler auf dem Event-Loop atomar. **[Muss]**
 
 #### Szenario: MEMBER sendet Setup

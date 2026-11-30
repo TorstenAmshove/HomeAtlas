@@ -187,6 +187,14 @@
 - **D6 [Impl]** Frontend: React + react-router ohne State-Bibliothek, ein zentraler typisierter
   API-Client. Backend: Python/FastAPI, Routen in einem Modul je Fähigkeitsgruppe
   (`backend/app/routes/`), gemeinsame Rollenprüfung in `backend/app/deps.py`.
+- **D7 [Muss]** Ein einzelnes Surrogat in einem JSON-Body (z. B. das Escape `\ud800` ohne Gegenstück; in
+  Werten und Schlüsseln, auch in freien Objekten) führt nie zu einem Serverfehler. Außerhalb der
+  Anmelde- und Benutzerrouten wird der ganze Body vor der Route mit 422 „Die Eingabe enthält ungültige
+  Zeichen.“ abgelehnt: Nichts wird geschrieben, und die Antwort gibt nichts aus der Eingabe zurück (sie
+  kann Secrets enthalten). Wie bei kaputtem JSON kommt diese Antwort vor der Anmelde- und Rollenprüfung.
+  Gültige Surrogat-Paare (z. B. Emoji) bleiben erlaubt. Für Anmelde- und Benutzerrouten gilt
+  [auth-und-rollen](capabilities/auth-und-rollen/spec.md). Der MCP-Endpunkt ist nicht erfasst.
+  (`reject_invalid_unicode` in `backend/app/deps.py`, Test: `backend/tests/test_invalid_unicode.py`)
 
 ## 8. Qualität
 

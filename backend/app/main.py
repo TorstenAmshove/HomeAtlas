@@ -21,14 +21,14 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
 from . import (auth, crypto, db, mcp_server, monitor as monitor_module, pipeline)
 from . import routes
-from .deps import logger
+from .deps import logger, reject_invalid_unicode
 from .version import app_version
 from .routes.settings import _migrate_plaintext_secrets
 
@@ -94,6 +94,7 @@ async def _validation_error_handler(_request, exc: RequestValidationError):
 
 # One router per capability group (see docs/specs/README.md). Order matters only where two
 # routes could match the same path; it is the order the routes had in this file before the split.
-for _routes in (routes.auth, routes.settings, routes.systems, routes.accounts, routes.docs,
+app.include_router(routes.auth.router)  # checks its own fields for invalid Unicode
+for _routes in (routes.settings, routes.systems, routes.accounts, routes.docs,
                 routes.scans, routes.diagnostics, routes.chat, routes.overview, routes.knx):
-    app.include_router(_routes.router)
+    app.include_router(_routes.router, dependencies=[Depends(reject_invalid_unicode)])
