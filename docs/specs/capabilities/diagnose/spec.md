@@ -45,6 +45,20 @@ Quelle: `backend/app/diagnostics.py:7`–`backend/app/diagnostics.py:11`, `backe
 
 ### Requirement: Eingabevalidierung
 Das System MUSS Hostnamen/IP-Adressen gegen ein striktes Muster prüfen (nur Buchstaben, Ziffern, `.`, `_`, `:`, `-`; Beginn und Ende alphanumerisch; max. 253 Zeichen) und Ports auf 1–65535; HTTP-Prüfungen nur für Adressen mit `http://` oder `https://`. Verstöße MÜSSEN mit HTTP 400 und deutscher Meldung abgelehnt werden. Zahlen MÜSSEN begrenzt werden: Ping-Anzahl 1–10, Traceroute-Hops 1–30, DNS-Gesamtprüfung max. 8 Namen. **[Muss]**
+Die Argumente kommen untypisiert aus REST, Assistent und MCP. Ebenfalls mit 400 (im Assistenten und
+über MCP als verständlicher Fehlertext) und ohne gestarteten Befehl oder Netzwerkzugriff MÜSSEN
+abgelehnt werden: Host, Name, IP oder URL, die kein Text ist; `NaN` und `Infinity` als Zahl; Namen, die
+sich nicht für DNS kodieren lassen (leerer Teil oder Teil über 63 Zeichen); ein URL-Port außerhalb
+von 1–65535. **[Muss]** Eine Weiterleitung auf eine so ungültige Adresse ergibt ebenfalls 400; eine
+Seite mit unbrauchbarer Zeichenkodierung (z. B. `base64`) wird als UTF-8 gelesen. **[Impl]**
+
+#### Szenario: Host ist kein Text
+- **WENN** `ping` mit `host: 5` aufgerufen wird
+- **DANN** 400 „Hostname, IP-Adresse oder URL muss als Text angegeben werden.“, kein Befehl startet
+
+#### Szenario: Name mit leerem Teil
+- **WENN** `dns_lookup` mit `name: "a..b"` aufgerufen wird
+- **DANN** 400 „'a..b' ist kein gültiger Hostname und keine gültige IP-Adresse.“
 
 #### Szenario: Ungültiger Port
 - **WENN** `check_port` mit `port: 70000` aufgerufen wird
@@ -85,7 +99,8 @@ Das System MUSS die Erreichbarkeit per ICMP prüfen und `host`, `reachable` (Ver
 - **WENN** 1 von 3 Paketen verloren geht
 - **DANN** `reachable: true`, `packetLossPercent: 33`, Erklärung nennt 33 % Verlust und WLAN als typische Ursache
 
-Quelle: `backend/app/diagnostics.py:72`–`backend/app/diagnostics.py:94`
+Quelle: `backend/app/diagnostics.py` (`_text`, `_ensure_encodable`, `_validate_host`, `_bounded_int`,
+`_validate_port`, `_url_host`), Tests: `backend/tests/test_diagnostics_invalid_args.py`
 
 ### Requirement: Keine Ziele auf dem Server selbst (SSRF)
 Port- und HTTP-Prüfung MÜSSEN Ziele ablehnen (400 bzw. Werkzeugfehler), die auf Loopback
