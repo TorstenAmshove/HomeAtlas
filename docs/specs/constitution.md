@@ -72,16 +72,18 @@
   `2>/dev/null` sind erlaubt);
   Ausnahme: Dateilesen per SSH-Forced-Command aus festen Befehlskonstanten je Quelltyp (kein Pfad,
   kein Parameter; Erreichbarkeits- und Firewall-Quellen); HTTP nur GET (der UniFi-Scan liest per ADR-0025 zusätzlich `stat/sta` und `rest/portconf`, Netz-IDs aus `networkconf` nach ADR-0026, Geräte-Uplinks und Gateway-Ports aus `stat/device` nach ADR-0027; Ausnahme: im Live-Zugriff `unifi_live.py` höchstens ein lesender POST für Events, L8; Proxmox-Live, L9, nur GET); TR-064/IGD nur `Get*`-Aktionen (die öffentliche Adresse der FRITZ!Box ohne Zugangsdaten); Docker-API nur GET; Home-Assistant-WebSocket nur
-  `trace/list`, `trace/get`, `system_log/list` und (ADR-0028) die lesenden Befehle `knx/get_knx_project`, `knx/get_base_data`, `knx/get_entities_by_group`, `knx/get_entity_config`, `knx/query_telegrams`, `config/entity_registry/list`, `lovelace/dashboards/list`, `lovelace/config` und `blueprint/substitute`.
+  `trace/list`, `trace/get`, `system_log/list` und (ADR-0028) die lesenden Befehle `knx/get_knx_project`, `knx/get_base_data`, `knx/get_entities_by_group`, `knx/get_entity_config`, `knx/query_telegrams` (ADR-0029: aufgerufen nur für den Assistenten, Ergebnis nie gespeichert), `config/entity_registry/list`, `lovelace/dashboards/list`, `lovelace/config` und `blueprint/substitute`.
   ([ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md),
   [ADR-0026](../adr/0026-unifi-port-vlans-netzaufloesung.md),
   [ADR-0027](../adr/0027-unifi-geraete-uplink-und-gateway-ports.md),
-  [ADR-0028](../adr/0028-lesende-ha-knx-zugriffe-und-verknuepfungsgraph.md))
+  [ADR-0028](../adr/0028-lesende-ha-knx-zugriffe-und-verknuepfungsgraph.md),
+  [ADR-0029](../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md))
 - **L3 [Muss]** Ein Zugang wird nur benutzt, wenn er **ausdrücklich zum Auslesen freigegeben**
   ist (Opt-in je Zugang, Default aus). Das Auslesen pro Gerät lässt sich global abschalten
   (`scanUseCredentials`); Controller-Abfragen (UniFi, Proxmox) haben eigene Schalter.
   Das gilt auch für die Werkzeuge des Assistenten (`list_switches`, `set_switch` für Home Assistant,
-  `get_ha_*`, `get_unifi_*`, `get_proxmox_*`).
+  `get_ha_*`, `get_unifi_*`, `get_proxmox_*`, `explain_links` mit `include_telegrams`).
+  ([ADR-0029](../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md))
 - **L4 [Muss]** HomeAtlas hat keine Fernwartung: kein Befehl auf Geräten, keine Konsole, keine
   Container-/Proxmox-Steuerung, kein Neustart, kein Erzeugen oder Verteilen von SSH-Schlüsseln.
   Verwaltung erfolgt über externe Werkzeuge. ([ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md))
@@ -109,7 +111,8 @@
 ## 4. KI-Assistent
 
 - **K1 [Muss]** Die Werkzeugliste ist die **vollständige** Fähigkeitsgrenze des Modells: lesend
-  plus begrenzte Live-Diagnosen plus die eine Ausnahme `set_switch` (L5) die lesenden UniFi-Live-Abfragen (L8) und die lesenden Proxmox-Live-Abfragen (L9) und den lesenden Live-Status lokaler Container (`get_container_status`, nur `GET /containers/json`, kein Inspect). ([ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md),
+  plus begrenzte Live-Diagnosen plus die eine Ausnahme `set_switch` (L5) die lesenden UniFi-Live-Abfragen (L8) und die lesenden Proxmox-Live-Abfragen (L9) und den lesenden Live-Status lokaler Container (`get_container_status`, nur `GET /containers/json`, kein Inspect) und das lesende `explain_links` über den gespeicherten KNX-Graphen (Telegramme nur live, nie gespeichert). ([ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md),
+  [ADR-0029](../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md),
   [llm-tools](contracts/llm-tools.md))
 - **K2 [Muss]** Gespeicherte Secrets erreichen **nie** ein Modell, einen Prompt, Anbieter-Logs oder
   den Chatverlauf. Werkzeuge, die ein Secret brauchen, nutzen es serverseitig. ([ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md))

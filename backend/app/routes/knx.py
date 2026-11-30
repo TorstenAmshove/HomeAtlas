@@ -2,8 +2,9 @@
 
 The graph itself is built at scan time (`pipeline._read_knx_graph` -> `knx_graph.build_graph`) and
 stored versioned; these routes only serve it. The JSON is the interface for the assistant tool,
-the documentation chapter, the anomaly checks and the picture. Never reachable from `tools.py`
-(that needs its own ADR). Imports no other route module."""
+the documentation chapter, the anomaly checks and the picture. The assistant reads the stored graph
+through `tools.explain_links` / `knx_explain.py` (ADR-0029), not through these routes. Imports no other
+route module."""
 from __future__ import annotations
 
 from typing import Literal

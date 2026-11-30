@@ -1,0 +1,277 @@
+"""knx_explain: pure resolve/explain over the collapsed KNX graph (ADR-0029)."""
+import json
+
+from app import knx_explain as x
+from app import knx_graph
+from tests.knx_helpers import sources
+
+
+def _view(src=None):
+    return knx_graph.collapse_channels(knx_graph.build_graph(src if src is not None else sources()))
+
+
+def _rich():
+    src = sources()
+    src["scripts"] = [{"entityId": "script.licht", "name": "Lichtskript", "config": {
+        "sequence": [{"action": "light.turn_on", "target": {"entity_id": "light.decke"}}]}}]
+    src["automations"].append({"entityId": "automation.call", "name": "Ruft Skript", "enabled": True, "config": {
+        "triggers": [{"trigger": "state", "entity_id": "binary_sensor.pm"}],
+        "actions": [{"action": "script.licht"}]}})
+    src["scenes"] = [{"entityId": "scene.abend", "name": "Abend", "config": {"entities": {"light.decke": {}}}}]
+    src["dashboards"] = {"home": {"title": "Home", "views": [{"cards": [
+        {"type": "button", "entity": "light.decke", "tap_action": {"action": "toggle"}}]}]}}
+    return src
+
+
+def _node(graph, query):
+    found = x.resolve(graph, query)
+    assert "node" in found, found
+    return found["node"]
+
+
+def _ids(section):
+    return [i["nodeId"] for i in section["items"]]
+
+
+def test_resolve_exact_entity_ga_device():
+    g = _view()
+    assert _node(g, "light.decke")["id"] == "ent:light.decke"
+    assert _node(g, "1/1/1")["id"] == "ga:1/1/1"
+    assert _node(g, "1.1.1")["id"] == "dev:1.1.1"
+    assert _node(g, "BE1")["id"] == "dev:1.1.1"
+    assert _node(g, "Licht Decke Status")["id"] == "ga:1/1/2"
+
+
+def test_ambiguous_name_returns_candidates():
+    found = x.resolve(_view(), "licht decke")  # no exact name, two GAs contain it
+    assert {c["nodeId"] for c in found["candidates"]} == {"ga:1/1/1", "ga:1/1/2"}
+    assert found["total"] == len(found["candidates"]) and "node" not in found
+
+
+def test_linked_candidates_first_and_underscore_matches_space():
+    # live on #274: "100 Spots" hit only the unlinked DALI ballast "EVG1, 100 Spots"
+    src = sources()
+    src["project"]["devices"]["1.1.2"]["channels"]["CH-17"] = {"name": "EVG1, Decke", "number": 17}
+    g = _view(src)
+    found = x.resolve(g, "ecke")  # substring stage: entity, GAs, the EVG channel
+    assert found["candidates"][-1]["nodeId"] == "ch:1.1.2/CH-17"  # the unlinked channel last
+    assert x.resolve(_view(_rich()), "binary sensor.pm")["node"]["id"] == "ent:binary_sensor.pm"
+    out = x.explain(g, x.resolve(g, node_id="ch:1.1.2/CH-17")["node"])
+    assert "DALI-Gruppe" in out["hinweis"] and out["hinweis"].count("`?`") == 1
+
+
+def test_candidates_capped_at_10_with_total():
+    src = sources()
+    for i in range(14):
+        src["project"]["group_addresses"][f"5/0/{i}"] = {"name": f"Decke {i}", "address": f"5/0/{i}", "identifier": f"G-{i}"}
+    found = x.resolve(_view(src), "ecke 1")  # Decke 1, 10..13
+    assert len(found["candidates"]) == 5 and found["total"] == 5
+    found = x.resolve(_view(src), "ecke")
+    assert len(found["candidates"]) == 10 and found["total"] > 10
+
+
+def test_unknown_and_empty_query():
+    g = _view()
+    assert "error" in x.resolve(g, "gibt es nicht")
+    assert "error" in x.resolve(g, "   ")
+
+
+def test_umlaut_and_case_insensitive():
+    src = sources()
+    src["automations"][0]["name"] = "Küche  Löschen"
+    assert _node(_view(src), "küche löschen")["id"] == "auto:automation.trig"
+    assert _node(_view(src), "KÜCHE LÖSCHEN")["id"] == "auto:automation.trig"
+
+
+def test_node_id_picks_candidate():
+    g = _view()
+    assert x.resolve(g, "ignored", "ga:1/1/2")["node"]["id"] == "ga:1/1/2"
+
+
+def test_invalid_node_id():
+    assert "Unbekannte nodeId" in x.resolve(_view(), "light.decke", "nope")["error"]
+
+
+def test_who_switches_light_full_chain():
+    g = _view(_rich())
+    out = x.explain(g, _node(g, "light.decke"))
+    who = out["wer_schaltet"]
+    assert _ids(who["sicher"]) == ["ch:1.1.1/CH-4"]
+    assert "Umschalten" in who["sicher"]["items"][0]["zusammenfassung"]
+    assert _ids(who["empfaenger"]) == ["ch:1.1.2/CH-1"]
+    assert {"auto:automation.act", "auto:automation.call"} == set(_ids(who["automationen"]))
+    assert "script:script.licht" in _ids(who["skripte"])
+    assert _ids(who["szenen"]) == ["scene:scene.abend"]
+    assert _ids(who["dashboards"]) == ["dash:home"]
+    down = out["status_geht_an"]
+    assert "auto:automation.trig" in _ids(down["automationenLoesenAus"])
+    assert "auto:automation.cond" in _ids(down["automationenPruefenBedingung"])
+    assert out["tiefe"] == 2
+
+
+def test_automations_with_triggers_and_conditions():
+    g = _view(_rich())
+    out = x.explain(g, _node(g, "light.decke"), depth=2)
+    call = next(i for i in out["wer_schaltet"]["automationen"]["items"] if i["nodeId"] == "auto:automation.call")
+    assert call["ausloeser"] == ["binary_sensor.pm"]  # via the script, depth 2
+    act = next(i for i in out["wer_schaltet"]["automationen"]["items"] if i["nodeId"] == "auto:automation.act")
+    assert act["aktiv"] is False and act["ausloeser"] == []
+    shallow = x.explain(g, _node(g, "light.decke"), depth=1)
+    assert "auto:automation.call" not in _ids(shallow["wer_schaltet"]["automationen"])
+
+
+def test_derived_senders_listed_separately():
+    src = sources()
+    src["project"]["communication_objects"]["ko1"]["flags"]["write"] = True  # toggle button: derived
+    src["project"]["communication_objects"]["ko6"] = {
+        "text": "Sicher", "channel": "CH-4", "device_address": "1.1.1", "number": 9,
+        "flags": {"transmit": True}, "group_address_links": ["1/1/1"]}
+    g = _view(src)
+    out = x.explain(g, _node(g, "light.decke"))
+    assert _ids(out["wer_schaltet"]["sicher"]) == ["ch:1.1.1/CH-4"]  # one KO sends for sure
+    src["project"]["communication_objects"].pop("ko6")
+    g = _view(src)
+    out = x.explain(g, _node(g, "light.decke"))
+    assert _ids(out["wer_schaltet"]["kannSenden"]) == ["ch:1.1.1/CH-4"] and not out["wer_schaltet"]["sicher"]["items"]
+
+
+def test_scene_and_script_listed():
+    g = _view(_rich())
+    out = x.explain(g, _node(g, "light.decke"))
+    assert out["wer_schaltet"]["szenen"]["total"] == 1 and out["wer_schaltet"]["skripte"]["total"] == 1
+    assert "ausloeser" not in out["wer_schaltet"]["szenen"]["items"][0]
+
+
+def test_cycle_does_not_loop():
+    src = _rich()
+    src["scripts"].append({"entityId": "script.zwei", "name": "Zwei", "config": {
+        "sequence": [{"action": "script.licht"}, {"action": "light.turn_on", "target": {"entity_id": "light.decke"}}]}})
+    src["scripts"][0]["config"]["sequence"].append({"action": "script.zwei"})
+    g = _view(src)
+    out = x.explain(g, _node(g, "light.decke"), depth=4)
+    assert out["wer_schaltet"]["skripte"]["total"] == 2
+
+
+def test_depth_clamped():
+    assert [x.parse_depth(v) for v in (0, -3, "abc", None, True, 9, "3", 1.5)] == [1, 1, 2, 2, 2, 4, 3, 2]
+    g = _view()
+    assert x.explain(g, _node(g, "light.decke"), depth=99)["tiefe"] == 4
+    assert x.explain(g, _node(g, "light.decke"), depth="x")["tiefe"] == 2
+
+
+def test_sections_capped_and_flagged():
+    src = sources()
+    for i in range(40):
+        src["automations"].append({"entityId": f"automation.a{i}", "name": f"A{i}", "enabled": True, "config": {
+            "triggers": [], "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.decke"}}]}})
+    g = _view(src)
+    section = x.explain(g, _node(g, "light.decke"))["wer_schaltet"]["automationen"]
+    assert len(section["items"]) == 25 and section["total"] == 41 and section["truncated"] is True
+
+
+def test_result_size_bounded():
+    src = sources()
+    for i in range(60):
+        src["automations"].append({"entityId": f"automation.long{i}", "name": "N" * 150, "enabled": True, "config": {
+            "triggers": [{"trigger": "state", "entity_id": f"binary_sensor.{'s' * 30}{j}"} for j in range(10)],
+            "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.decke"}}]}})
+    g = _view(src)
+    out = x.explain(g, _node(g, "light.decke"))
+    assert len(json.dumps(out, ensure_ascii=False)) <= 12000
+
+
+def test_unknown_marker_explained_once():
+    g = _view()
+    text = json.dumps(x.explain(g, _node(g, "light.decke")), ensure_ascii=False)
+    assert text.count("steht für die Bezeichnung aus der ETS") == 1
+    assert "Ausgang ?" in text  # the project's own text passes through unchanged
+
+
+def test_unknown_marker_text_occurs_exactly_once():
+    g = _view(_rich())
+    out = x.explain(g, _node(g, "light.decke"))
+    assert json.dumps(out, ensure_ascii=False).count("Bezeichnung aus der ETS") == 1
+    assert out["hinweis"].count("Bezeichnung aus der ETS") == 1
+
+
+def test_target_without_ga():
+    src = sources()
+    src["entityRegistry"].append({"entity_id": "light.frei", "platform": "hue", "unique_id": "x"})
+    src["automations"].append({"entityId": "automation.q", "name": "Q", "enabled": True, "config": {
+        "triggers": [], "actions": [{"action": "light.turn_on", "target": {"entity_id": "light.frei"}}]}})
+    g = _view(src)
+    out, gas = x.explain_full(g, _node(g, "light.frei"))
+    assert gas == [] and out["wer_schaltet"]["sicher"]["items"] == []
+    assert _ids(out["wer_schaltet"]["automationen"]) == ["auto:automation.q"]
+    empty = x.explain(_view(), {"id": "ent:light.nix", "type": "ha_entity", "label": "nix", "attrs": {}})
+    assert "keine Verknüpfung" in empty["hinweis"]
+
+
+def test_entity_without_graph_node():
+    assert "error" in x.resolve(_view(), "light.gibtesnicht")
+
+
+def test_non_entity_target_lists_neighbours():
+    g = _view(_rich())
+    out = x.explain(g, _node(g, "automation.call"))
+    assert "wer_schaltet" not in out
+    assert {i["nodeId"] for i in out["nachbarn"]["ausgehend"]["items"]} >= {"script:script.licht"}
+    assert {i["nodeId"] for i in out["nachbarn"]["ausgehend"]["items"]} >= {"ent:binary_sensor.pm"}
+
+
+def test_actuator_channel_target_follows_the_chain():
+    # live on #274: "Wer schaltet 100 Spots?" resolved to the DALI channel and listed only neighbours
+    g = _view(_rich())
+    out = x.explain(g, x.resolve(g, node_id="ch:1.1.2/CH-1")["node"])
+    who = out["wer_schaltet"]
+    assert _ids(who["sicher"]) == ["ch:1.1.1/CH-4"]
+    assert "ch:1.1.2/CH-1" not in _ids(who["sicher"]) + _ids(who["kannSenden"]) + _ids(who["empfaenger"])
+    assert _ids(out["haEntitaeten"]) == ["ent:light.decke"]
+    assert {"auto:automation.act", "auto:automation.call"} <= set(_ids(who["automationen"]))
+    assert _ids(who["dashboards"]) == ["dash:home"]
+    assert "auto:automation.trig" in _ids(out["status_geht_an"]["automationenLoesenAus"])
+    assert _NO_CHAIN not in out["hinweis"]
+
+
+_NO_CHAIN = x._NO_CHAIN_NOTE
+
+
+def test_admin_note_passed_through_when_present():
+    g = _view()
+    for node in g["nodes"]:
+        if node["id"] == "ch:1.1.1/CH-4":
+            node["attrs"]["note"] = "Taster am Eingang"
+    out = x.explain(g, _node(g, "light.decke"))
+    assert out["wer_schaltet"]["sicher"]["items"][0]["notiz"] == "Taster am Eingang"
+    assert "notiz" not in x.explain(_view(), _node(_view(), "light.decke"))["wer_schaltet"]["sicher"]["items"][0]
+
+
+def test_dali_label_with_ko_number_and_question_mark():
+    src = sources()
+    src["project"]["communication_objects"]["ko3"]["number"] = 7
+    g = _view(src)
+    out = x.explain(g, _node(g, "light.decke"))
+    assert "Schalten ? (KO 7)" in out["wer_schaltet"]["empfaenger"]["items"][0]["zusammenfassung"]
+
+
+def test_logic_inputs_followed_with_depth():
+    src = sources()
+    src["project"]["communication_objects"]["ko5"]["group_address_links"] = ["1/1/1"]  # logic sends on 1/1/1
+    src["project"]["communication_objects"]["ko7"] = {
+        "text": "Praesenz", "channel": "CH-1", "device_address": "1.1.2", "flags": {"transmit": True},
+        "group_address_links": ["1/1/9"]}  # sends on the logic block's input GA
+    g = _view(src)
+    deep = x.explain(g, _node(g, "light.decke"), depth=2)
+    assert "logic:1.1.1/CH-9" in _ids(deep["wer_schaltet"]["kannSenden"]) + _ids(deep["wer_schaltet"]["sicher"])
+    items = deep["wer_schaltet"]["sicher"]["items"] + deep["wer_schaltet"]["kannSenden"]["items"]
+    assert any(i.get("ueber") for i in items)  # the sender behind the logic input, marked as such
+    shallow = x.explain(g, _node(g, "light.decke"), depth=1)
+    assert not any(i.get("ueber") for i in shallow["wer_schaltet"]["sicher"]["items"])
+
+
+def test_resolve_sender():
+    g = _view()
+    assert x.resolve_sender(g, "1.1.1", "1/1/1") == {
+        "geraet": "BE1", "kanaele": ["BE1 · Eingang 4: Taster 000 (Umschalten)"]}
+    assert x.resolve_sender(g, "1.1.2", "1/1/1") == {"geraet": "Aktor", "kanaele": []}
+    assert x.resolve_sender(g, "9.9.9", "1/1/1") is None

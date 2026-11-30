@@ -5,6 +5,8 @@ per device channel, blueprint substitution.
 Usage (from backend/): HOMEATLAS_DB_PATH=... HOMEATLAS_KEY_PATH=... python scripts/knx_probe_dump.py
 In the container (the image has no scripts/): `docker cp` it to /app/scripts/ and run it with `-w /app`.
 `--find <text>` additionally prints the channel-view chain around matching GAs/entities.
+`--telegrams <GA>` runs one example `knx/query_telegrams` (last 5 on that GA, values redacted) for the live
+acceptance of #274 (ADR-0029); nothing is stored.
 Prints only ids, names, flags and placeholder texts -- no tokens, no raw configurations."""
 import asyncio
 import sys
@@ -16,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app import db, knx_graph, probe_auth  # noqa: E402
 
 
-async def main(find: str = "") -> int:
+async def main(find: str = "", telegrams: str = "") -> int:
     accounts = [a for a in db.list_accounts(None) if a.get("category") == "homeassistant" and a.get("allowProbe")]
     if not accounts:
         print("Kein freigegebener Home-Assistant-Zugang.")
@@ -76,10 +78,22 @@ async def main(find: str = "") -> int:
     print(f"GA/Entität-Paare mit 'switch' UND 'state' zugleich: {sum(1 for n in pairs.values() if n > 1)}")
     print("Automationen/Skripte -> Entität:", {t: edges[t] for t in ("trigger", "condition", "action", "calls", "input")})
     print("Szenen/Gruppen/Dashboards:", {t: edges[t] for t in ("operates", "shows")})
+    per_device = Counter(n["id"].split("/", 1)[0] for n in graph["nodes"] if n["type"] == "channel")
+    print("Kanalknoten je Gerät (die 5 größten):", per_device.most_common(5))
     if find:
         _print_chains(graph, find)
+    if telegrams:
+        await _print_telegrams(account, system, telegrams)
     print(f"\nKnoten: {len(graph['nodes'])}, Kanten: {len(graph['edges'])}")
     return 0
+
+
+async def _print_telegrams(account: dict, system: dict, address: str) -> None:
+    print(f"\n== Telegramme auf {address} (höchstens 5, Werte geschwärzt und gekürzt) ==")
+    found = await probe_auth.ha_knx_telegrams(account.get("url") or system.get("url") or "", account, [address])
+    print(f"ok={found['ok']} error={found['error']!r} Hinweise={found['errors']}")
+    for row in found["telegrams"]:
+        print(row)
 
 
 def _print_chains(graph: dict, find: str) -> None:
@@ -104,4 +118,5 @@ def _print_chains(graph: dict, find: str) -> None:
 if __name__ == "__main__":
     db.init_db()
     args = sys.argv[1:]
-    sys.exit(asyncio.run(main(args[args.index("--find") + 1] if "--find" in args[:-1] else "")))
+    sys.exit(asyncio.run(main(args[args.index("--find") + 1] if "--find" in args[:-1] else "",
+                              args[args.index("--telegrams") + 1] if "--telegrams" in args[:-1] else "")))

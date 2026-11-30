@@ -379,7 +379,7 @@ Home-Assistant-Schalten; ADR-0023) trennen: kein Probe-Modul nutzt Schreibfunkti
 keine Schreibfunktion über die Probes (ADR 0012). **[Muss]** Einzige Nicht-GET-Verbindung zu Home Assistant ist ein WebSocket, der nur
 `trace/list`, `trace/get`, `system_log/list` und (ADR-0028) die lesenden Befehle `knx/get_knx_project`, `knx/get_base_data`,
 `knx/get_entities_by_group`, `knx/get_entity_config`, `knx/query_telegrams`, `config/entity_registry/list`, `lovelace/dashboards/list`,
-`lovelace/config` und `blueprint/substitute` sendet (exakter Vergleich gegen eine feste Liste, sonst `ValueError`; bei mehreren Befehlen
+`lovelace/config` und `blueprint/substitute` sendet (`knx/query_telegrams` ruft nur `ha_knx_telegrams` für den Assistenten auf, Ergebnis nie gespeichert, ADR-0029; exakter Vergleich gegen eine feste Liste, sonst `ValueError`; bei mehreren Befehlen
 über eine Verbindung werden vor dem Öffnen alle geprüft). Das Limit von 60 Automationen (`_HA_AUTOMATION_LIMIT`) gilt nur noch für den Textfakt „Automationen“;
 der Verknüpfungsgraph liest alle ([knx-verknuepfungen](../knx-verknuepfungen/spec.md)).
 

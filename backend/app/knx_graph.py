@@ -16,8 +16,14 @@ Rules that matter and are easy to break:
   `write` -> the KO *receives* on ALL linked GAs. `read`/`update` are only kept as flags.
 - **Channels are per device**: channel ids (`CH-4`, `MD-1_M-1_MI-1_CH-4`) repeat across devices.
 - **Rooms are keyed by the ETS identifier**, never by the name xknxproject keys them by.
-- **GA <-> entity role is not in the data.** Derived (GA has a KNX receiver -> HA can switch; GA has
-  a KNX sender -> HA reads) and marked `derived`; UI entities (`knx/get_entity_config`) give the real role.
+- **GA <-> entity role is not in the data.** Derived from the KO flags and marked `derived`: `switch`
+  only for a GA with a receiver without transmit flag (actuator input), `state` only for one with a
+  sender without write flag (status/sensor output); a toggle button (W+T) decides neither, and if
+  nothing is left both roles stay as before. Read-only domains (`binary_sensor`, `sensor`, ...) only
+  get `state`. UI entities (`knx/get_entity_config`) give the real role.
+- **KOs whose channel the device does not list** (DALI groups) get a channel node of their own
+  (`ch:<dev>/<key>`, labelled from the KO with the lowest number) instead of one box per device.
+- **Reading inside actions is no action**: `wait_for_trigger` is a trigger, `until`/`while` conditions.
 - **Automations/scripts: only structured fields** (`entity_id`, `target.entity_id`, `device_id`
   via the registry). Templates, `data` blocks and template sensors with an indirect relation are
   not evaluated -- guessing there would produce confident-looking wrong edges.
@@ -149,8 +155,11 @@ class _Graph:
 
 # --- ETS side -----------------------------------------------------------------------------------
 
-def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[str]], dict[str, set[str]]]:
-    """Returns (GA identifier/address -> address, GAs with a KNX receiver, GAs with a KNX sender)."""
+def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[str]], dict[str, set[str]],
+                                                  set[str], set[str]]:
+    """Returns (GA identifier/address -> address, GAs with a KNX receiver, GAs with a KNX sender,
+    GAs with a receiver WITHOUT transmit flag (an actuator input), GAs with a sender WITHOUT write
+    flag (a status/sensor output)). A toggle button (write + transmit) is in neither of the last two."""
     gas = project.get("group_addresses") if isinstance(project.get("group_addresses"), (dict, list)) else {}
     ga_alias: dict[str, str] = {}
     for key, ga in _items(gas):
@@ -164,6 +173,8 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
 
     receivers: dict[str, set[str]] = {}
     senders: dict[str, set[str]] = {}
+    pure_receivers: set[str] = set()
+    pure_senders: set[str] = set()
     devices = _items(project.get("devices"))
     device_of_ko: dict[str, str] = {}
     # Channel ids are only unique WITHIN a device: every MDT AKS has `MD-1_M-1_MI-1_CH-4`, every
@@ -184,7 +195,26 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
                name or ch_key, channel=ch_key, number=channel.get("number"))
         g.edge(f"dev:{address}", f"{'logic' if is_logic else 'ch'}:{address}/{ch_key}", "contains")
 
-    for ko_id, ko in _items(project.get("communication_objects")):
+    kos = _items(project.get("communication_objects"))
+    # KOs whose `channel` the device does not list (1.0.5, DALI gateway: `MD-1_M-2_MI-<n>_CH-1` for
+    # every group, but no such channel on the device) would all collapse into ONE box per device.
+    # They get a channel node of their own, labelled from the KO with the lowest number.
+    orphans: dict[tuple[str, str], tuple[Any, str]] = {}
+    for ko_id, ko in kos:
+        device_address = str(ko.get("device_address") or device_of_ko.get(ko_id) or "")
+        ch_key = str(ko.get("channel") or "")
+        if not (device_address and ch_key) or (device_address, ch_key) in channels:
+            continue
+        number = ko.get("number") if isinstance(ko.get("number"), int) else 10 ** 9
+        text = _resolve(ko.get("text"), ch_key, None)
+        best = orphans.get((device_address, ch_key))
+        if best is None or number < best[0]:
+            orphans[(device_address, ch_key)] = (number, text)
+    for (address, ch_key), (_, text) in sorted(orphans.items()):
+        g.node(f"ch:{address}/{ch_key}", "channel", text or ch_key, channel=ch_key)
+        g.edge(f"dev:{address}", f"ch:{address}/{ch_key}", "contains")
+
+    for ko_id, ko in kos:
         device_address = str(ko.get("device_address") or device_of_ko.get(ko_id) or "")
         ch_key = str(ko.get("channel") or "")
         channel = channels.get((device_address, ch_key))
@@ -206,6 +236,8 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
         if channel is not None:
             prefix = "logic" if "logik" in _resolve(channel.get("name"), ch_key, channel).lower() else "ch"
             container = f"{prefix}:{device_address}/{ch_key}"
+        elif (device_address, ch_key) in orphans:
+            container = f"ch:{device_address}/{ch_key}"
         else:
             container = f"dev:{device_address}" if device_address else ""
         if container in g.nodes:
@@ -219,12 +251,16 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
                 # contact that never sends) -- not decidable from the project, so marked derived.
                 g.edge(node_id, f"ga:{address}", "sends", derived=True if flags.get("write") else None)
                 senders.setdefault(address, set()).add(node_id)
+                if not flags.get("write"):
+                    pure_senders.add(address)
             if flags.get("write"):
                 g.edge(f"ga:{address}", node_id, "receives")
                 receivers.setdefault(address, set()).add(node_id)
+                if not flags.get("transmit"):
+                    pure_receivers.add(address)
 
     _build_rooms(g, project, devices, ga_alias)
-    return ga_alias, receivers, senders
+    return ga_alias, receivers, senders, pure_receivers, pure_senders
 
 
 def _build_rooms(g: _Graph, project: dict, devices: list[tuple[str, dict]], ga_alias: dict[str, str]) -> None:
@@ -281,7 +317,11 @@ def _entity_node(g: _Graph, entity_id: str, names: dict[str, str]) -> str:
     return node_id
 
 
-def _build_entities(g: _Graph, sources: dict, receivers: dict, senders: dict, ga_alias: dict) -> dict:
+_READ_ONLY_DOMAINS = ("binary_sensor", "sensor", "device_tracker", "weather", "event")
+
+
+def _build_entities(g: _Graph, sources: dict, receivers: dict, senders: dict, ga_alias: dict,
+                    pure_receivers: set[str] | None = None, pure_senders: set[str] | None = None) -> dict:
     """Binds GAs to HA entities. Returns the registry views the automation parser needs."""
     registry = [r for r in sources.get("entityRegistry") or [] if isinstance(r, dict)]
     names = dict(sources.get("names") or {})
@@ -313,7 +353,16 @@ def _build_entities(g: _Graph, sources: dict, receivers: dict, senders: dict, ga
             for role in sorted(known):
                 g.edge(f"ga:{address}", node_id, "binds", role=role)
             continue
-        roles = [r for r, present in (("switch", address in receivers), ("state", address in senders)) if present]
+        if entity_id.split(".", 1)[0] in _READ_ONLY_DOMAINS:
+            roles = ["state"]  # a sensor is never switched
+        else:
+            # Sharpened by the KO flags: an actuator input (receiver without T) switches, a status or
+            # sensor output (sender without W) is read; a toggle button (W+T) decides neither.
+            roles = [r for r, present in (("switch", address in (pure_receivers or ())),
+                                          ("state", address in (pure_senders or ()))) if present]
+            if not roles:
+                roles = [r for r, present in (("switch", address in receivers),
+                                              ("state", address in senders)) if present]
         for role in roles or ["unknown"]:
             g.edge(f"ga:{address}", node_id, "binds", role=role, derived=True)
     return {"names": names, "byDevice": by_device}
@@ -357,8 +406,11 @@ def _collect(node: object, role: str, out: list[tuple[str, str, str]], by_device
     for key, value in node.items():
         if key in _SKIP_KEYS or key in ("entity_id", "target", "device_id") or isinstance(value, str):
             continue
-        child_role = ("condition" if key in ("conditions", "condition", "if") else
-                      "trigger" if key in ("triggers", "trigger") and role == "trigger" else role)
+        # Reading inside an action tree is not an action: `wait_for_trigger` waits for a trigger,
+        # `until`/`while` of a `repeat` are conditions.
+        child_role = ("condition" if key in ("conditions", "condition", "if", "until", "while") else
+                      "trigger" if key in ("triggers", "trigger") and role == "trigger" else
+                      "trigger" if key == "wait_for_trigger" else role)
         _collect(value, child_role, out, by_device)
 
 
@@ -460,8 +512,8 @@ def build_graph(sources: dict) -> dict:
     project_info = project.get("info") if isinstance(project.get("info"), dict) else {}
     meta = {"projectLastModified": str(info.get("last_modified") or project_info.get("last_modified") or ""),
             "xknxprojectVersion": str(base.get("xknxproject_version") or project_info.get("xknxproject_version") or "")}
-    ga_alias, receivers, senders = _build_ets(g, project)
-    views = _build_entities(g, sources, receivers, senders, ga_alias)
+    ga_alias, receivers, senders, pure_receivers, pure_senders = _build_ets(g, project)
+    views = _build_entities(g, sources, receivers, senders, ga_alias, pure_receivers, pure_senders)
     _build_automations(g, sources, views)
     _build_groups(g, sources, views["names"])
     _build_dashboards(g, sources, views["names"])
