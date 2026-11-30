@@ -16,12 +16,15 @@ Two cross-cutting rules the routes below implement consistently:
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
 
 from . import (auth, crypto, db, mcp_server, monitor as monitor_module, pipeline)
 from . import routes
@@ -77,6 +80,15 @@ async def _secret_unreadable_handler(_request, exc: crypto.SecretUnreadable):
     """Any route that uses a stored secret and can't decrypt it answers 409 -- never proceeds with
     an empty password (#118). The message carries no token or plaintext."""
     return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error_handler(_request, exc: RequestValidationError):
+    """FastAPI's own 422 body, but as ASCII JSON: it echoes the rejected input, and a lone surrogate
+    in there cannot be encoded as UTF-8, which turned the 422 into a 500."""
+    body = json.dumps({"detail": jsonable_encoder(exc.errors())}, allow_nan=False)
+    return Response(body, status_code=422, media_type="application/json")
+
 
 # One router per capability group (see docs/specs/README.md). Order matters only where two
 # routes could match the same path; it is the order the routes had in this file before the split.

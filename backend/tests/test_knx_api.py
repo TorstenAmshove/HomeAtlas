@@ -108,6 +108,15 @@ def test_note_too_long_422(client):
     assert client.put("/api/knx/notes", json={**body, "note": "a" * 1000}).status_code == 200
 
 
+def test_note_with_lone_surrogate_422(client):
+    _store()
+    _as(auth.ROLE_ADMIN)
+    resp = client.put("/api/knx/notes", content='{"nodeId": "logic:1.1.1/CH-9", "note": "a\\ud800b"}',
+                      headers={"content-type": "application/json"})
+    assert resp.status_code == 422
+    assert db.list_knx_notes() == {}
+
+
 def test_note_blank_deletes_even_when_orphaned(client):
     _as(auth.ROLE_ADMIN)
     db.set_knx_note("logic:gone/CH-1", "alt")

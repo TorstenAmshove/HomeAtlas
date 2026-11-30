@@ -97,6 +97,10 @@ def test_note_limits_and_control_chars(temp_db):
     assert db.set_knx_note("x", " " + "a" * 1000 + " ") == "a" * 1000  # counted after cleaning
 
 
+def test_note_tab_becomes_space(temp_db):
+    assert db.set_knx_note("x", "a\tb\nc") == "a b\nc"
+
+
 def test_note_does_not_change_graph_hash(temp_db):
     db.save_graph_if_changed(_g())
     db.set_knx_note("logic:1.1.1/CH-9", "n")

@@ -154,9 +154,10 @@ Test: `backend/tests/test_knx_graph.py::test_output_deterministic_and_no_volatil
 ### Requirement: Manuelle Notizen an Knoten
 Das System MUSS Admin-Notizen an Graph-Knoten (v. a. Logikbausteine) in der eigenen Tabelle `knxNotes` halten, nicht im Graphen
 und nicht im Inhalts-Hash: ein Scan überschreibt sie nicht, eine Notiz erzeugt keine Graph-Version. Der Text wird bereinigt
-(Steuer- und unsichtbare Formatzeichen raus, Zeilenumbrüche bleiben), darf höchstens 1000 Zeichen haben (nach Bereinigung,
-sonst 422), leerer Text löscht. Notierbar sind Knoten der neuesten Version außer KOs (sonst 404); eine Notiz am verschwundenen
-Knoten bleibt als „verwaist“ erhalten und hängt wieder an, wenn der Knoten zurückkehrt (ändert die ETS Adresse oder Kanal, ist
+(Steuer- und unsichtbare Formatzeichen raus, Tabs werden Leerzeichen, Zeilenumbrüche bleiben), darf höchstens 1000 Zeichen
+haben (nach Bereinigung, sonst 422; ebenso bei ungültigem Unicode), leerer Text löscht. Notierbar sind
+Knoten der neuesten Version außer KOs (sonst 404); eine Notiz am verschwundenen Knoten
+bleibt als „verwaist“ erhalten und hängt wieder an, wenn der Knoten zurückkehrt (ändert die ETS Adresse oder Kanal, ist
 sie verwaist). Alle Rollen und MCP lesen sie, nur ADMIN pflegt sie. Beim Einmischen (`knx_graph.apply_notes`) wird der Text
 geschwärzt und danach auf 1000 Zeichen begrenzt; `explain_links` und `GET /api/knx/graph` liefern ihn als `attrs.note` bzw.
 `notiz`, am Ziel, an Sendern und an Nachbarn. Enthält eine Antwort eine `notiz`, steht genau einmal der Hinweis „manuelle Notiz“
