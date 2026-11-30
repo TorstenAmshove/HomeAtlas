@@ -378,6 +378,68 @@ def test_extra_gas_logic_sender_respects_depth():
     g = _view(src)
     shallow = _all_senders(x.explain(g, _node(g, "light.decke"), depth=1))
     deep = _all_senders(x.explain(g, _node(g, "light.decke"), depth=2))
-    assert "logic:1.1.1/CH-9" in shallow
     assert shallow["logic:1.1.1/CH-9"]["ueber"].startswith("Zusatz-GA")
-    assert len(deep) >= len(shallow)
+    assert "ch:1.1.1/CH-5" not in shallow
+    assert deep["ch:1.1.1/CH-5"]["ueber"].startswith("Logik ")
+
+
+def test_extra_ga_with_only_the_actuator_itself_sending_is_no_telegram_ga():
+    src = _central_src()
+    cos = src["project"]["communication_objects"]
+    cos["ko6"]["group_address_links"] = []  # nobody else sends on 15/7/5
+    cos["ko11"] = {"text": "Rueck", "channel": "CH-1", "device_address": "1.1.2",
+                   "flags": {"transmit": True, "communication": True}, "group_address_links": ["15/7/5"]}
+    src["project"]["devices"]["1.1.2"]["communication_object_ids"].append("ko11")
+    g = _view(src)
+    out, gas = x.explain_full(g, _node(g, "light.decke"))
+    assert "ch:1.1.2/CH-1" not in _all_senders(out)
+    assert [a["address"] for a in gas] == ["1/1/1", "1/1/2"]
+
+
+def _button_src():
+    """A button KO (write + transmit) hangs on the entity's GA and on 2/2/2, which switches another light."""
+    src = _central_src()
+    project = src["project"]
+    project["group_addresses"]["2/2/2"] = {"name": "Licht Garten", "address": "2/2/2", "identifier": "G-2/2/2"}
+    project["devices"]["1.1.1"]["channels"].update({
+        "CH-6": {"identifier": "CH-6", "name": "Taster A"}, "CH-7": {"identifier": "CH-7", "name": "Taster Garten"}})
+    project["communication_objects"].update({
+        "ko12": {"text": "Taster A", "channel": "CH-6", "device_address": "1.1.1",
+                 "flags": {"write": True, "transmit": True, "communication": True},
+                 "group_address_links": ["1/1/1", "2/2/2"]},
+        "ko13": {"text": "Taster Garten", "channel": "CH-7", "device_address": "1.1.1",
+                 "flags": {"transmit": True, "communication": True}, "group_address_links": ["2/2/2"]}})
+    project["devices"]["1.1.1"]["communication_object_ids"] += ["ko12", "ko13"]
+    return src
+
+
+def test_other_gas_of_a_listening_button_are_no_extra_gas():
+    g = _view(_button_src())
+    out, gas = x.explain_full(g, _node(g, "light.decke"))
+    senders = _all_senders(out)
+    assert "ch:1.1.1/CH-7" not in senders
+    assert "2/2/2" not in [a["address"] for a in gas]
+    # the button does not need to hear the central GA for that one to count
+    assert senders["logic:1.1.1/CH-9"]["ueber"].startswith("Zusatz-GA 15/7/5")
+
+
+def test_central_entity_does_not_list_senders_of_single_lights():
+    src = _central_src()
+    cos = src["project"]["communication_objects"]
+    cos["ko14"] = {"text": "Schalten 2", "channel": "CH-2", "device_address": "1.1.2",  # second light
+                   "flags": {"write": True, "communication": True}, "group_address_links": ["1/1/4", "15/7/5"]}
+    src["project"]["group_addresses"]["1/1/4"] = {"name": "Licht 2", "address": "1/1/4", "identifier": "G-1/1/4"}
+    src["project"]["devices"]["1.1.2"]["channels"]["CH-2"] = {"identifier": "CH-2", "name": "Ausgang 2"}
+    src["project"]["devices"]["1.1.2"]["communication_object_ids"].append("ko14")
+    src["entitiesByGroup"]["15/7/5"] = [{"platform": "knx", "unique_id": "u-central", "ui": False}]
+    src["entityRegistry"].append(
+        {"entity_id": "button.zentral", "platform": "knx", "unique_id": "u-central", "name": "Zentral"})
+    g = _view(src)
+    out, gas = x.explain_full(g, _node(g, "button.zentral"))
+    senders = _all_senders(out)
+    assert "ueber" not in senders["logic:1.1.1/CH-9"]  # sends on the central GA itself
+    assert "ch:1.1.1/CH-4" not in senders  # switches one light only, not the central function
+    assert [a["address"] for a in gas] == ["15/7/5"]
+    assert "Zusatz-GA" not in out["hinweis"]
+    # the other direction still works: the central GA reaches every receiver of the light's GA
+    assert "logic:1.1.1/CH-9" in _all_senders(x.explain(g, _node(g, "light.decke")))

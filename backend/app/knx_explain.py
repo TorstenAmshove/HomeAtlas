@@ -185,10 +185,12 @@ def _add_ga(entry: dict, ga: dict) -> None:
         entry["ga"].append(text)
 
 
-def _add_senders(index: _Index, col: _Collector, ga: dict, depth_left: int, seen: set[str], via: str = "") -> None:
+def _add_senders(index: _Index, col: _Collector, ga: dict, depth_left: int, seen: set[str], via: str = "",
+                 skip: frozenset[str] = frozenset()) -> None:
+    """`skip` = boxes that do not count as senders on `ga` itself (not passed on to logic inputs)."""
     for edge in index.ins(ga["id"], "sends"):
         node = index.nodes.get(edge["src"])
-        if node is None:
+        if node is None or node["id"] in skip:
             continue
         section = "kannSenden" if edge["attrs"].get("derived") else "sicher"
         entry = col.add(section, node["id"], _sender_entry(node, via))
@@ -252,22 +254,32 @@ def _target_gas(index: _Index, node: dict) -> tuple[list[dict], list[dict], list
     return switch, state, sorted(entities.values(), key=lambda n: n["id"])
 
 
-def _extra_gas(index: _Index, switch: list[dict], skip: set[str]) -> list[tuple[dict, dict]]:
-    """-> [(extra GA, box)]: other GAs received by the same KO(s) as a switch GA of an entity.
+def _receiver_kos(index: _Index, ga: dict) -> set[str]:
+    return {ko for edge in index.outs(ga["id"], "receives") for ko in edge["attrs"].get("viaKo") or []}
 
-    The display graph folds KOs into boxes; `receives.attrs.viaKo` still names them. An extra GA shares at
-    least one KO with the switch GA. Without `viaKo` nothing is guessed. `skip` = GA ids already followed."""
+
+def _extra_gas(index: _Index, switch: list[dict], skip: set[str]) -> list[tuple[dict, dict]]:
+    """-> [(extra GA, box)]: other GAs that also switch what a switch GA of an entity switches.
+
+    The display graph folds KOs into boxes; `receives.attrs.viaKo` still names them. Sharing one KO is not
+    enough, because it has no direction: a central GA switches the light, but the light's GA does not switch
+    everything the central GA does. So an extra GA must reach every pure receiver KO of the switch GA.
+    Receivers that may also send are left out: a button that listens for the status is no actuator, and its
+    other GAs switch something else. `flags` is the union over the edge's KOs, so a mixed edge is left out
+    too. Without `viaKo` nothing is guessed. `skip` = GA ids already followed."""
     found: dict[tuple[str, str], tuple[dict, dict]] = {}
     for ga in switch:
-        for edge in index.outs(ga["id"], "receives"):
-            box, kos = index.nodes.get(edge["dst"]), set(edge["attrs"].get("viaKo") or [])
-            if box is None or not kos:
-                continue
+        pure = [e for e in index.outs(ga["id"], "receives")
+                if e["dst"] in index.nodes and "transmit" not in (e["attrs"].get("flags") or [])]
+        required = {ko for e in pure for ko in e["attrs"].get("viaKo") or []}
+        if not required:
+            continue
+        for edge in pure:
+            box = index.nodes[edge["dst"]]
             for other in index.ins(box["id"], "receives"):
                 cand = index.nodes.get(other["src"])
-                if cand is None or cand["id"] in skip or not kos & set(other["attrs"].get("viaKo") or []):
-                    continue
-                found.setdefault((cand["id"], box["id"]), (cand, box))
+                if cand is not None and cand["id"] not in skip and required <= _receiver_kos(index, cand):
+                    found.setdefault((cand["id"], box["id"]), (cand, box))
     return sorted(found.values(), key=lambda t: (t[0]["attrs"].get("address") or t[0]["id"], t[1]["id"]))
 
 
@@ -311,16 +323,13 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
     extras: list[tuple[dict, dict]] = []
     if node["type"] in ("ha_entity", "group"):
         extras = _extra_gas(index, switch, {g["id"] for g in switch + state})
+        # an actuator box is no sender of its own extra GA
+        boxes = frozenset(box["id"] for _ga, box in extras)
         for ga, box in extras:
-            _add_senders(index, col, ga, levels - 1, seen,
+            _add_senders(index, col, ga, levels - 1, seen, skip=boxes,
                          via=f'Zusatz-GA {ga["attrs"].get("address") or ga["id"]} am Kanal "{box["label"]}"')
-            if index.ins(ga["id"], "sends"):
+            if any(e["src"] not in boxes for e in index.ins(ga["id"], "sends")):
                 extra_send[ga["attrs"].get("address") or ga["id"]] = ga
-        for _ga, box in extras:  # the actuator box itself is no sender of its own extra GA
-            for section in ("sicher", "kannSenden"):
-                entry = col.lists[section].get(box["id"])
-                if entry is not None and str(entry.get("ueber", "")).startswith("Zusatz-GA"):
-                    del col.lists[section][box["id"]]
     # the target itself is no sender of its own chain (an actuator's switch KO often has the write flag)
     for section in ("sicher", "kannSenden"):
         col.lists[section].pop(node["id"], None)
