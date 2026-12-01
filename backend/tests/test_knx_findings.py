@@ -148,6 +148,28 @@ def test_room_mismatch_casefold_and_number_stripped():
     assert found[0]["severity"] == "warnung" and "area:kueche" not in found[0]["detail"]
 
 
+def test_room_mismatch_one_finding_per_pair_of_room_and_area():
+    # two lights, each with a switch and a status GA, all in the ETS room 102 but in the HA area "Küche"
+    g = room_graph()
+    g["nodes"] += [ga("1/0/2", "102_Licht_Status"), ga("1/0/3", "102_Spot"), ent("light.b", area="Küche", areaId="kueche")]
+    g["edges"] += [E("ga:1/0/2", "ent:light.a", "binds", role="state"), E("ga:1/0/3", "ent:light.b", "binds", role="switch")]
+    found = [f for f in kf.compute(g) if f["kind"] == "raum_abweichung"]
+    assert len(found) == 1
+    assert found[0]["key"] == "raum_abweichung|room:R-102|area:kueche"
+    assert {"ga:1/0/1", "ga:1/0/2", "ga:1/0/3", "ent:light.a", "ent:light.b"} <= set(found[0]["nodes"])
+    assert "2 Entität(en) an 3 Gruppenadresse(n)" in found[0]["detail"]
+    # a further light in the same pair keeps the fingerprint: an acknowledgement does not revive
+    g["nodes"].append(ent("light.c", area="Küche", areaId="kueche"))
+    g["edges"].append(E("ga:1/0/3", "ent:light.c", "binds", role="switch"))
+    again = [f for f in kf.compute(g) if f["kind"] == "raum_abweichung"]
+    assert again[0]["fingerprint"] == found[0]["fingerprint"]
+    # a second HA area for the same room is a pair of its own
+    g["nodes"].append(ent("light.d", area="Bad", areaId="bad"))
+    g["edges"].append(E("ga:1/0/1", "ent:light.d", "binds", role="switch"))
+    assert sorted(f["subject"] for f in kf.compute(g) if f["kind"] == "raum_abweichung") == [
+        "room:R-102|area:bad", "room:R-102|area:kueche"]
+
+
 def test_prefix_without_room():
     g = room_graph(ga_label="004_Licht", area="Küche")
     g["nodes"].append(ga("1/0/2", "004_Taster"))

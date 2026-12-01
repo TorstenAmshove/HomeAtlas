@@ -6,7 +6,7 @@ module imports are `knx_rooms` (room of a GA) and the stdlib; in particular no s
 tool that reads findings cannot reach a device through here.
 
 Kinds (severity in brackets). Every finding is keyed `<kind>|<subject>`, one per GA except `praefix_ohne_raum`
-(one per prefix):
+(one per prefix) and `raum_abweichung` (one per pair of ETS room and HA area):
 
 - `mehrere_sender_status` (warnung): a status GA with >= 2 SURE senders (`sends` edge without `derived`, counted per
   KO). A status GA is a `binds` edge with the real UI role `state` (not `derived`) or a name containing
@@ -20,7 +20,10 @@ Kinds (severity in brackets). Every finding is keyed `<kind>|<subject>`, one per
 - `sender_unklar` (info): the same, but every `sends` edge is `derived` ("can send").
   Rule 3 on a GA suppresses these two (no double report).
 - `raum_abweichung` (warnung): the ETS room (ETS function or GA prefix, never HA area/group) differs from the HA
-  area of a bound entity (compared without the room number, case-insensitive).
+  area of a bound entity (compared without the room number, case-insensitive). ONE finding per pair (ETS room, HA
+  area), listing its GAs and entities: per GA, every light with a switch and a status GA would be reported twice or
+  more, and a naming difference ("Badezimmer" / "Bad") hit dozens of GAs on the real project (#276 live check). The
+  fingerprint is the pair only, so a further light in an acknowledged pair does not revive it.
 - `praefix_ohne_raum` (hinweis): GA names `NNN_...` but no ETS room `NNN - ...`; skipped without any room.
 
 The fingerprint is a hash over the kind and the sorted STABLE ids involved (`ga:`, the container of a sender KO
@@ -139,23 +142,30 @@ def compute(graph: dict) -> list[dict]:
                                       "Die Gruppenadresse ist keinem Kommunikationsobjekt zugeordnet.", [ga["id"]], [ga["id"]]))
 
     finder = RoomFinder(graph)
-    for ga in gas:  # 6 raum_abweichung
+    pairs: dict[tuple[str, str], dict] = {}  # (room id, area id) -> {room, area, gas, ents}
+    for ga in gas:  # 6 raum_abweichung, one per pair (ETS room, HA area)
         room = finder.of(ga)
         if room["source"] not in ("ets-funktion", "praefix") or not room["roomId"]:
             continue
         numbered = _ROOM_NUMBER.match(room["label"])
         wanted = room["label"][numbered.end() if numbered else 0:].strip().casefold()
-        bad = sorted((ent, str(nodes[ent]["attrs"].get("areaId") or nodes[ent]["attrs"].get("area")),
-                      str(nodes[ent]["attrs"].get("area"))) for ent, _, _ in binds.get(ga["id"], [])
-                     if isinstance(nodes[ent]["attrs"].get("area"), str) and nodes[ent]["attrs"]["area"].strip()
-                     and nodes[ent]["attrs"]["area"].strip().casefold() != wanted)
-        if not bad:
-            continue
-        bad = sorted(set(bad))
-        detail = f"ETS-Raum '{room['label']}', aber " + ", ".join(f"{label(e)} im HA-Bereich '{a}'" for e, _, a in bad)
-        ids = [ga["id"], room["roomId"], *(e for e, _, _ in bad), *(f"area:{i}" for _, i, _ in bad)]
-        found.append(_finding("raum_abweichung", ga["id"], f"Raum von {ga['label']} weicht vom HA-Bereich ab", detail,
-                              [ga["id"], room["roomId"], *(e for e, _, _ in bad)], ids))
+        for ent, _, _ in binds.get(ga["id"], []):
+            area = nodes[ent]["attrs"].get("area")
+            if not (isinstance(area, str) and area.strip()) or area.strip().casefold() == wanted:
+                continue
+            area_id = str(nodes[ent]["attrs"].get("areaId") or area)
+            pair = pairs.setdefault((room["roomId"], area_id), {"room": room["label"], "area": area.strip(),
+                                                                 "gas": set(), "ents": set()})
+            pair["gas"].add(ga["id"])
+            pair["ents"].add(ent)
+    for (room_id, area_id), pair in sorted(pairs.items()):
+        ents = sorted(pair["ents"])
+        shown = ", ".join(label(e) for e in ents[:10]) + (f" und {len(ents) - 10} weitere" if len(ents) > 10 else "")
+        detail = (f"ETS-Raum '{pair['room']}', HA-Bereich '{pair['area']}': {len(ents)} Entität(en) an "
+                  f"{len(pair['gas'])} Gruppenadresse(n): {shown}")
+        found.append(_finding("raum_abweichung", f"{room_id}|area:{area_id}",
+                              f"ETS-Raum {pair['room']} ≠ HA-Bereich {pair['area']}", detail,
+                              [room_id, *sorted(pair["gas"]), *ents], [room_id, f"area:{area_id}"]))
 
     if finder.rooms:  # 7 praefix_ohne_raum
         by_prefix: dict[str, list[dict]] = {}

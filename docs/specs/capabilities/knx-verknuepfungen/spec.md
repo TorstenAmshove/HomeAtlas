@@ -18,7 +18,7 @@ Schnittstelle für die Folge-Issues.
 | Manuelle Notizen lesen | ja (Original über `GET /api/knx/notes`) | ja (geschwärzt) |
 | Manuelle Notizen pflegen | ja | nein |
 | Verknüpfungen neu einlesen | ja | nein |
-| Auffälligkeiten lesen | ja | ja (Begründung geschwärzt) |
+| Auffälligkeiten lesen | ja | ja (Begründung geschwärzt, Benutzername des quittierenden Admins sichtbar) |
 | Auffälligkeiten quittieren/aufheben | ja | nein |
 
 ## Anforderungen
@@ -196,7 +196,7 @@ Das System MUSS beim Graphaufbau (`knx_findings.compute`, rein, auf dem KO-genau
 Arten berechnen und mit der Graph-Version in `knxGraphVersions.findingsJson` speichern: `mehrere_sender_status`
 (nur sichere Sender), `ga_ohne_ko` (`attrs.koCount == 0`; entfällt ohne `koCount`), `ha_ohne_gegenstelle`,
 `schalt_ga_ohne_sender`, `sender_unklar` (nur „kann senden“-Sender), `raum_abweichung` (ETS-Funktion/Präfix gegen
-HA-Bereich), `praefix_ohne_raum` (entfällt ohne ETS-Räume). Ein KO mit Schreib- und Ü-Flag allein löst weder
+HA-Bereich, ein Eintrag je Paar aus ETS-Raum und HA-Bereich mit Fingerabdruck nur aus dem Paar), `praefix_ohne_raum` (entfällt ohne ETS-Räume). Ein KO mit Schreib- und Ü-Flag allein löst weder
 „mehrere Sender“ noch „ohne Sender“ aus. Die Auffälligkeiten gehören zum Inhalts-Hash der Version.
 
 #### Szenario: Abgeleiteter Sender
