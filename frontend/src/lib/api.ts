@@ -404,6 +404,20 @@ export interface KnxGraphEdge { src: string; dst: string; type: string; attrs: R
 export interface KnxGraph { available: boolean; nodes: KnxGraphNode[]; edges: KnxGraphEdge[] }
 /** `note` is the stored text for an admin (redacted for everyone else); `orphaned` = node not in the newest graph. */
 export type KnxNotes = Record<string, { note: string; orphaned: boolean }>;
+export type KnxFindingKind =
+  | "mehrere_sender_status" | "ga_ohne_ko" | "ha_ohne_gegenstelle" | "schalt_ga_ohne_sender"
+  | "sender_unklar" | "raum_abweichung" | "praefix_ohne_raum";
+export interface KnxFinding {
+  key: string; kind: KnxFindingKind; severity: "warnung" | "hinweis" | "info"; subject: string;
+  title: string; detail: string; nodes: string[]; fingerprint: string;
+  state: "open" | "acknowledged"; revived: boolean;
+  ack: { reason: string; ackedBy: string; ackedAt: string } | null;
+}
+export interface KnxFindings {
+  available: boolean; versionId?: number;
+  counts: { open: number; acknowledged: number; byKind: Record<string, number> };
+  items: KnxFinding[];
+}
 export interface KnxRefreshResult { changed: boolean; available: boolean; warnings: string[] }
 
 export const api = {
@@ -503,6 +517,10 @@ export const api = {
   getKnxGraph: () => get<KnxGraph>("/knx/graph?detail=channel"),
   getKnxNotes: () => get<KnxNotes>("/knx/notes"),
   setKnxNote: (nodeId: string, note: string) => put<{ nodeId: string; note: string }>("/knx/notes", { nodeId, note }),
+  getKnxFindings: (status: "open" | "acknowledged" | "all", kind?: string) =>
+    get<KnxFindings>(`/knx/findings?status=${status}${kind ? `&kind=${encodeURIComponent(kind)}` : ""}`),
+  ackKnxFinding: (key: string, reason: string) => put<{ key: string; reason: string }>("/knx/findings/ack", { key, reason }),
+  unackKnxFinding: (key: string) => del<{ key: string }>(`/knx/findings/ack?key=${encodeURIComponent(key)}`),
   refreshKnx: () => post<KnxRefreshResult>("/knx/refresh"),
   listDocs: () => get<{ pages: Omit<DocPage, "bodyMd">[] }>("/docs"),
   getDoc: (slug: string) => get<{ page: DocPage }>(`/docs/${slug}`),
