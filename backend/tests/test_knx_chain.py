@@ -151,6 +151,44 @@ def test_chain_switch_ga_also_bound_as_state():
     assert _edge(_chain(graph=other), "ga:1", "ch:act")["kind"] == "schaltet"
 
 
+def test_chain_status_reader_is_an_end_point():
+    # a toggle button reads the status of this light and of another one, and switches the other light too
+    g = _graph()
+    g["nodes"] += [_n("ga:o", "ga", "Anderes Licht schalten"), _n("ga:os", "ga", "Anderes Licht Status"),
+                   _n("ch:oact", "channel", "Kanal B")]
+    g["edges"] += [_e("ga:2", "ch:btn", "receives"), _e("ga:os", "ch:btn", "receives"), _e("ch:btn", "ga:o", "sends"),
+                   _e("ga:o", "ch:oact", "receives"), _e("ch:oact", "ga:os", "sends"),
+                   _e("ga:os", "ent:x", "binds", role="state")]
+    g["nodes"].append(_n("ent:x", "ha_entity", "Anderes Licht"))
+    nodes = _by_id(_chain(graph=g))
+    assert nodes["ch:btn"]["layer"] == -2  # still the sender of the switch GA
+    assert not {"ga:os", "ch:oact", "ga:o"} & set(nodes)  # neither its other status input nor what else it switches
+    own = _by_id(_chain("ch:btn", graph=g))  # the button's own chain shows what it reads
+    assert own["ga:os"]["layer"] == -1 and own["ga:2"]["layer"] == -1
+
+
+def test_chain_columns_are_bounded_by_depth():
+    # entity -> status GA -> entity -> status GA ... : connectors only, no level is spent
+    g = {"nodes": [_n("ent:0", "ha_entity", "E0")], "edges": []}
+    for i in range(1, 15):
+        g["nodes"].append(_n(f"n:{i}", "ga" if i % 2 else "ha_entity", f"N{i}"))
+        prev = "ent:0" if i == 1 else f"n:{i - 1}"
+        g["edges"].append(_e(f"n:{i}", prev, "binds", role="state") if i % 2
+                          else _e(prev, f"n:{i}", "binds", role="switch"))
+    assert max(n["layer"] for n in _chain("ent:0", depth=1, graph=g)["nodes"]) == 4
+    assert max(n["layer"] for n in _chain("ent:0", depth=4, graph=g)["nodes"]) == 10
+
+
+def test_chain_last_level_actor_is_an_end_point():
+    nodes = _by_id(_chain(depth=1))
+    assert nodes["ch:btn"]["layer"] == -2 and "ch:vis" in nodes  # actors of level 1 are shown ...
+    g = _graph()  # the automation reacting to the light keeps what it switches, but nothing behind it at depth 1
+    g["nodes"] += [_n("ent:v", "ha_entity", "Ventilator"), _n("ga:v", "ga", "Ventilator Status")]
+    g["edges"] += [_e("auto:t", "ent:v", "action"), _e("ga:v", "ent:v", "binds", role="state")]
+    one = _by_id(_chain(depth=1, graph=g))
+    assert one["ent:v"]["layer"] == 2 and "ga:v" not in one and "ga:v" in _by_id(_chain(depth=2, graph=g))
+
+
 def test_chain_handles_cycles():
     g = _graph()
     g["nodes"].append(_n("script:s", "script", "Skript"))

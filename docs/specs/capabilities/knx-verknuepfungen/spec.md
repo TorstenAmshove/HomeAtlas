@@ -327,8 +327,10 @@ Kanten. Eine Stufe ist ein Akteur (Kanal, Logikbaustein, Automation, Skript, Sze
 Höchstens 80 Knoten und 12 je Spalte, Gekapptes steht in `hidden`; das Zentrum und seine direkten GAs und Entitäten
 werden nie gekappt und dürfen die 80 überschreiten. Eine GA ist nur dann Status-GA (`liest`), wenn alle Entitäten sie
 ausschließlich als `state` binden; bindet dieselbe Entität sie auch zum Schalten, entfällt die `state`-Kante dieses
-Paares. Aktoren, die eine Schalt-GA direkt vor dem Zentrum empfangen, stehen in dessen Spalte. Es gibt kein
-Modellwerkzeug dazu. **[Muss]**
+Paares. Aktoren, die eine Schalt-GA direkt vor dem Zentrum empfangen, stehen in dessen Spalte. Ein Kanal, der eine
+GA nur liest (Status-Eingang eines Tasters), ist Endpunkt: weder seine anderen Status-Eingänge noch was er schaltet
+gehören zur Kette (außer er ist das Zentrum). Hinter einem Akteur der letzten Stufe stehen nur noch seine direkten
+GAs bzw. Entitäten, und je Seite gibt es höchstens `2 · Tiefe + 2` Spalten. Es gibt kein Modellwerkzeug dazu. **[Muss]**
 
 Quelle: `backend/app/knx_chain.py`, `backend/app/routes/knx.py`
 
@@ -339,6 +341,10 @@ Quelle: `backend/app/knx_chain.py`, `backend/app/routes/knx.py`
 #### Szenario: Schalt-GA zugleich als Status gebunden
 - WENN eine Licht-Entität ihre Schalt-GA auch als `state` bindet
 - DANN ist die Kante GA → Aktor `schaltet` und der Aktor steht in Spalte 0
+
+#### Szenario: Taster liest Status vieler Lichter
+- WENN ein Binäreingang die Status-GAs mehrerer Lichter liest und eines davon schaltet
+- DANN zeigt die Kette dieses Lichts den Binäreingang als Sender, aber nicht die anderen Lichter
 
 #### Szenario: Mehrdeutig
 - WENN die Suche mehrere Objekte trifft

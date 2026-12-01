@@ -16,6 +16,15 @@ Rules that matter:
   entities are connectors and cost nothing. The depth is parsed by `knx_explain.parse_depth` (default 2).
   Logic inputs are never senders of the target: they are simply further upstream of the logic block.
 - **Never a warning.** `derived` ("can send") is passed on to `sends` edges only; the picture marks it neutrally.
+- **A status reader is an end point.** A channel that only *reads* a GA (`liest`, e.g. a toggle button that needs the
+  light's status) did not cause anything: the walk shows it but goes on neither upstream into the status GAs it
+  reads nor downstream into what it switches (live: one binary input box reads the status of every light and pulled
+  the whole house into each chain). Logic blocks are not affected, their inputs are real causes. The centre itself
+  is exempt, so a button's own chain still shows what it reads.
+- **Behind an actor of the last level only its direct GAs/entities are drawn** (an automation's trigger, an
+  actuator's status GA), nothing further: GAs and entities cost no level and would otherwise fan out, e.g. behind
+  every actuator of a central-off GA.
+- **At most `2 * depth + 2` columns per side**, because GAs and entities cost no level and could otherwise chain on.
 - **Bounded and deterministic:** at most `NODES_MAX` nodes and `LAYER_MAX` per column; ranking = distance, type,
   label, id. The centre and its direct GAs/entities are never cut; what is cut is counted in `hidden`.
 - Only a positive list of node fields leaves this module; edges without a kind below are left out (no rooms,
@@ -95,6 +104,7 @@ def chain(graph: dict, node: dict, depth: object = None) -> dict:
         outs.setdefault(edge[0], []).append(edge)
         ins.setdefault(edge[1], []).append(edge)
     centre = node["id"]
+    max_hops = 2 * levels + 2
 
     def walk(adjacent: dict[str, list], other: int) -> dict[str, int]:
         """-> {node id: hops}; BFS that follows one direction and stops after `levels` actors.
@@ -107,14 +117,23 @@ def chain(graph: dict, node: dict, depth: object = None) -> dict:
         queue = deque([(centre, 0, 0)])
         while queue:
             current, steps, spent = queue.popleft()
+            if steps >= max_hops:
+                continue
             for edge in adjacent.get(current, []):
                 nxt = edge[other]
+                reader = edge[2] == "liest" and index.nodes[edge[1]]["type"] == "channel"
+                if reader and other == 0 and current != centre:
+                    continue  # upstream: a channel's status inputs are not its causes
                 price = spent + (1 if index.nodes[nxt]["type"] in ACTORS else 0)
                 if price > levels or price >= best.get(nxt, levels + 1):
                     continue
                 best[nxt] = price
                 hops.setdefault(nxt, steps + 1)
-                queue.append((nxt, steps + 1, price))
+                # end points, shown but not followed: a status reader downstream, and what an actor of the
+                # last level is directly wired to (its trigger, its output GA)
+                behind_last = spent == levels and index.nodes[current]["type"] in ACTORS and current != centre
+                if not behind_last and not (reader and other == 1):
+                    queue.append((nxt, steps + 1, price))
         return hops
 
     layers: dict[str, int] = {}
