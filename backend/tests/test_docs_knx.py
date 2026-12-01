@@ -226,3 +226,24 @@ def test_room_source_named_once_per_section():
     assert "– Raum laut:" not in out  # every entry has the section's source, none repeats it
     assert knx_doc._source_note("mittelgruppe", "praefix") == " – Raum laut: Mittelgruppe der Gruppenadresse"
 
+
+
+def _area_sources(area_id, name):
+    src = rooms_sources(rename={"1/1/1": "Licht", "1/1/2": "Licht Status"})
+    src["areas"], src["deviceAreas"] = {area_id: name}, {}
+    src["entityRegistry"][0]["area_id"] = area_id
+    return src
+
+
+def test_ha_area_without_ets_room_is_its_own_section_in_the_central_chapter():
+    built = knx_doc.build(knx_graph.build_graph(_area_sources("kueche", "Küche")), {})
+    central = next(p for p in built["pages"] if p["slug"] == knx_doc.CENTRAL_SLUG)["body"]
+    assert "## Küche (HA)\n\n_Raum laut: Bereich der Entität in Home Assistant_" in central
+    assert "**Decke** (`light.decke`)" in central.split("## Küche (HA)")[1]
+
+
+def test_ha_area_with_the_name_of_an_ets_room_shares_its_section():
+    built = knx_doc.build(knx_graph.build_graph(_area_sources("wz", "Wohnzimmer")), {})
+    floor = next(p for p in built["pages"] if p["slug"] == FLOOR)["body"]
+    assert "## 102 - Wohnzimmer" in floor and "**Decke** (`light.decke`)" in floor
+    assert "Bereich der Entität in Home Assistant" in floor and "(HA)" not in floor

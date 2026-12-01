@@ -141,7 +141,7 @@ _DOCUMENTED = {
     "trace/list", "trace/get", "system_log/list", "knx/get_knx_project", "knx/get_base_data",
     "knx/get_entities_by_group", "knx/get_entity_config", "knx/query_telegrams",
     "config/entity_registry/list", "lovelace/dashboards/list", "lovelace/config",
-    "blueprint/substitute",
+    "blueprint/substitute", "config/area_registry/list", "config/device_registry/list",
 }
 
 
@@ -151,7 +151,10 @@ def test_allowlist_is_exactly_the_documented_set():
 
 @pytest.mark.parametrize("bad", ["knx/create_entity", "knx/project_file_remove", "knx/get_knx_project_x",
                                  "KNX/get_knx_project", "blueprint/save", "blueprint/delete",
-                                 "blueprint/import", 5, None])
+                                 "blueprint/import", "config/area_registry/update", "config/area_registry/create",
+                                 "config/area_registry/delete", "config/device_registry/update",
+                                 "config/device_registry/remove_config_entry", "config/entity_registry/update",
+                                 "config/floor_registry/list", 5, None])
 def test_write_types_rejected(monkeypatch, bad):
     monkeypatch.setattr(probe_auth, "_decode_secret", lambda account: (TOKEN, ""))
     with pytest.raises(ValueError):

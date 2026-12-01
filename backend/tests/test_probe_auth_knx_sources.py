@@ -29,10 +29,10 @@ def _ok(data):
     return {"ok": True, "data": data}
 
 
-def _round1(base=None, project=None, groups=None, registry=None, dashboards=None):
+def _round1(base=None, project=None, groups=None, registry=None, dashboards=None, areas=None, devices=None):
     return {"ok": True, "results": [
         base or _ok({"project_info": {}}), project or _ok({"project_loaded": True, "knxproject": PROJECT}),
-        groups or _ok({}), registry or _ok([]), dashboards or _ok([])]}
+        groups or _ok({}), registry or _ok([]), dashboards or _ok([]), areas or _ok([]), devices or _ok([])]}
 
 
 def _rest(monkeypatch, handler):
@@ -206,3 +206,36 @@ def test_enabled_only_for_automations(monkeypatch):
     src = _run(probe_auth.ha_read_knx_sources("http://ha", {}))["sources"]
     assert src["automations"][0]["enabled"] is False
     assert "enabled" not in src["scripts"][0] and "enabled" not in src["scenes"][0]
+
+
+def test_areas_reduced_to_names_and_device_areas(monkeypatch):
+    areas = _ok([{"area_id": "wohnzimmer", "name": "Wohnzimmer", "icon": "mdi:sofa", "picture": "/x.png"},
+                 {"area_id": "", "name": "leer"}, {"area_id": "bad", "name": None}, "kaputt"])
+    devices = _ok([{"id": "d1", "area_id": "wohnzimmer", "name": "Aktor", "identifiers": [["knx", "x"]]},
+                   {"id": "d2", "area_id": "unbekannt"}, {"id": "d3", "area_id": None}])
+    calls = _ws(monkeypatch, lambda c, n: _round1(areas=areas, devices=devices))
+    _rest(monkeypatch, _basic_rest([]))
+    out = _run(probe_auth.ha_read_knx_sources("http://ha", {}))
+    assert ("config/area_registry/list", {}) in calls[0] and ("config/device_registry/list", {}) in calls[0]
+    assert out["sources"]["areas"] == {"wohnzimmer": "Wohnzimmer"}  # no icon, picture, rows
+    assert out["sources"]["deviceAreas"] == {"d1": "wohnzimmer"}
+    assert not out["warnings"]
+
+
+def test_area_read_failure_is_a_warning_and_the_rest_is_read(monkeypatch):
+    failed = {"ok": False, "code": "unauthorized", "error": "Home Assistant lehnt die Abfrage ab: nope"}
+    _ws(monkeypatch, lambda c, n: _round1(areas=failed, devices=failed))
+    _rest(monkeypatch, _basic_rest(_states(["automation.a1"])))
+    out = _run(probe_auth.ha_read_knx_sources("http://ha", {}))
+    assert out["ok"] and out["available"] and len(out["sources"]["automations"]) == 1
+    assert out["sources"]["areas"] is None and out["sources"]["deviceAreas"] == {}
+    assert any("Bereiche" in w for w in out["warnings"]) and any("Geräte" in w for w in out["warnings"])
+
+
+def test_device_read_failure_keeps_entity_areas(monkeypatch):
+    failed = {"ok": False, "code": "x", "error": "boom"}
+    _ws(monkeypatch, lambda c, n: _round1(areas=_ok([{"area_id": "a", "name": "A"}]), devices=failed))
+    _rest(monkeypatch, _basic_rest([]))
+    out = _run(probe_auth.ha_read_knx_sources("http://ha", {}))
+    assert out["sources"]["areas"] == {"a": "A"} and out["sources"]["deviceAreas"] == {}
+    assert len(out["warnings"]) == 1

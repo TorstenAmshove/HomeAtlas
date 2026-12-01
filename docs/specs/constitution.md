@@ -72,12 +72,13 @@
   `2>/dev/null` sind erlaubt);
   Ausnahme: Dateilesen per SSH-Forced-Command aus festen Befehlskonstanten je Quelltyp (kein Pfad,
   kein Parameter; Erreichbarkeits- und Firewall-Quellen); HTTP nur GET (der UniFi-Scan liest per ADR-0025 zusätzlich `stat/sta` und `rest/portconf`, Netz-IDs aus `networkconf` nach ADR-0026, Geräte-Uplinks und Gateway-Ports aus `stat/device` nach ADR-0027; Ausnahme: im Live-Zugriff `unifi_live.py` höchstens ein lesender POST für Events, L8; Proxmox-Live, L9, nur GET); TR-064/IGD nur `Get*`-Aktionen (die öffentliche Adresse der FRITZ!Box ohne Zugangsdaten); Docker-API nur GET; Home-Assistant-WebSocket nur
-  `trace/list`, `trace/get`, `system_log/list` und (ADR-0028) die lesenden Befehle `knx/get_knx_project`, `knx/get_base_data`, `knx/get_entities_by_group`, `knx/get_entity_config`, `knx/query_telegrams` (ADR-0029: aufgerufen nur für den Assistenten, Ergebnis nie gespeichert), `config/entity_registry/list`, `lovelace/dashboards/list`, `lovelace/config` und `blueprint/substitute`.
+  `trace/list`, `trace/get`, `system_log/list` und (ADR-0028) die lesenden Befehle `knx/get_knx_project`, `knx/get_base_data`, `knx/get_entities_by_group`, `knx/get_entity_config`, `knx/query_telegrams` (ADR-0029: aufgerufen nur für den Assistenten, Ergebnis nie gespeichert), `config/entity_registry/list`, `lovelace/dashboards/list`, `lovelace/config`, `blueprint/substitute` sowie (ADR-0032) `config/area_registry/list` und `config/device_registry/list`.
   ([ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md),
   [ADR-0026](../adr/0026-unifi-port-vlans-netzaufloesung.md),
   [ADR-0027](../adr/0027-unifi-geraete-uplink-und-gateway-ports.md),
   [ADR-0028](../adr/0028-lesende-ha-knx-zugriffe-und-verknuepfungsgraph.md),
-  [ADR-0029](../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md))
+  [ADR-0029](../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md),
+  [ADR-0032](../adr/0032-ha-bereich-als-raumquelle.md))
 - **L3 [Muss]** Ein Zugang wird nur benutzt, wenn er **ausdrücklich zum Auslesen freigegeben**
   ist (Opt-in je Zugang, Default aus). Das Auslesen pro Gerät lässt sich global abschalten
   (`scanUseCredentials`); Controller-Abfragen (UniFi, Proxmox) haben eigene Schalter.
@@ -124,9 +125,12 @@
   kein sicherer Schutz vor Prompt-Injection. „Verknüpfungen neu einlesen“ ist nur für Admins.
   ([ADR-0030](../adr/0030-manuelle-notizen-am-knx-graph.md))
 - **K11 [Muss]** Die Doku-Kapitel „KNX & Verknüpfungen“ (Übersicht plus je ETS-Geschoss ein Kapitel) sind
-  Renderer-Ausgabe (nie LLM) und nach dem Ort der Wirkung gegliedert: ETS-Funktion (nur Räume), GA-Präfix ↔ ETS-Raumnummer, Mittelgruppe, sonst „Zentral“; der Einbauort
+  Renderer-Ausgabe (nie LLM) und nach dem Ort der Wirkung gegliedert: ETS-Funktion (nur Räume), GA-Präfix ↔ ETS-Raumnummer, HA-Bereich der Entität, Mittelgruppe, sonst „Zentral“; der Einbauort
   (`installed_in`) bestimmt nie den Raum. Der Graph speichert dafür zusätzlich nur `groupPath` und
   `meta.groupAddressStyle`. Notizen stehen in den Kapiteln geschwärzt. ([ADR-0031](../adr/0031-knx-kapitel-nach-raeumen-und-gruppenpfad.md))
+- **K12 [Muss]** Der HA-Bereich einer Entität (eigener, sonst der ihres HA-Geräts) wird nur als aufgelöster Name an
+  gebundenen Entitäten gespeichert, nie aus ETS-Gerät oder Einbauort abgeleitet; widersprüchliche Bereiche werden nicht
+  geraten, ein ETS-Raum nur bei genau einem exakt gleichen Namen zugeordnet. ([ADR-0032](../adr/0032-ha-bereich-als-raumquelle.md))
 - **K4 [Muss]** Werkzeugergebnisse sind in der Größe begrenzt; eine Kürzung wird dem Modell
   mitgeteilt. Die Zahl der LLM-Aufrufe pro Antwort ist begrenzt.
 - **K5 [Muss]** Anbieter frei wählbar: Anthropic Claude, OpenAI, Google Gemini, DeepSeek, lokales

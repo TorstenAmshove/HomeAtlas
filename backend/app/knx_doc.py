@@ -2,7 +2,8 @@
 
 The overview (`OVERVIEW_SLUG`) lists the floor chapters and holds the logic blocks and the other manual notes. Each
 ETS floor with content gets a chapter `knx-<floor>` with its rooms (the floor of a room comes from the ETS building
-structure, space -contains-> space); middle groups, "Zentral" and rooms under no floor go into `CENTRAL_SLUG`. One
+structure, space -contains-> space); middle groups, "Zentral", HA areas that match no single ETS room ("<area> (HA)",
+ADR-0032: their HA floor is not matched to an ETS floor) and rooms under no floor go into `CENTRAL_SLUG`. One
 chapter for the whole house was cut at 60 000 characters after a third of a real project; per floor each fits.
 
 A pure function over the stored graph and the manual notes: no network, no database, no LLM (the chapter is the
@@ -16,7 +17,7 @@ only appears as a sender or receiver, the entry points to that section instead o
 can drive dozens of lights; repeating its note would multiply the chapter). Both note sections are in the overview,
 apart from the rooms, so the size cap of a floor never drops a note.
 
-Per room (`knx_rooms.RoomFinder`: ETS function, GA prefix, middle group, else "Zentral"): the entities with their
+Per room (`knx_rooms.RoomFinder`: ETS function, GA prefix, HA area of the entity, middle group, else "Zentral"): the entities with their
 senders (sure / may send), automations, scripts, scenes, dashboards and the receivers of their status, taken from
 `knx_explain.explain_full` at depth 1; then the group addresses no entity is bound to. Logic blocks follow in a section
 of their own (with device and address, because they often share one name) and notes on other nodes; both are
@@ -46,6 +47,7 @@ _LIST_MAX = 6
 _NAME_MAX = 120
 _NUMBER = re.compile(r"^\s*(\d{2,3})\s*-")
 _SOURCE = {"ets-funktion": "ETS-Funktion", "praefix": "Nummer im Namen der Gruppenadresse",
+           "ha-bereich": "Bereich der Entität in Home Assistant",
            "mittelgruppe": "Mittelgruppe der Gruppenadresse", "zentral": "keine Zuordnung möglich"}
 EMPTY = ("_Noch keine KNX-Verknüpfungen eingelesen. Sobald Home Assistant mit einem ETS-Projekt erreichbar ist und "
          "ein Scan lief (oder unter „Verknüpfungen neu einlesen“), erscheinen sie hier._\n")
@@ -148,6 +150,8 @@ class _View:
 def _room_key(room: dict) -> tuple:
     if room["source"] == "zentral":
         return ("zentral", "", ZENTRAL)
+    if room["source"] == "ha-bereich" and not room["roomId"]:
+        return ("area", room.get("areaId") or "", room["label"])  # never merged with a middle group of the same name
     return ("room" if room["roomId"] else "grp", room["roomId"] or "", room["label"])
 
 
