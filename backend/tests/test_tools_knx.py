@@ -185,8 +185,9 @@ def test_telegrams_with_empty_graph_target(temp_db, monkeypatch):
     assert "addresses" not in seen
 
 
-def test_knx_explain_imports_no_source_modules():
-    tree = ast.parse((APP / "knx_explain.py").read_text(encoding="utf-8"))
+@pytest.mark.parametrize("module", ["knx_explain.py", "knx_chain.py"])
+def test_knx_explain_imports_no_source_modules(module):
+    tree = ast.parse((APP / module).read_text(encoding="utf-8"))
     names = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):

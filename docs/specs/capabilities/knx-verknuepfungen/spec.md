@@ -1,7 +1,7 @@
 # KNX-Verknüpfungen
 
 > Status: abgenommen am 2026-11-29 (Issue #273, Teil 1 von 5: Datengrundlage; Korrekturen #280). Manuelle Notizen und Neu einlesen: #275, Teil A. Doku-Kapitel nach Räumen, Gruppenpfad und Panel
-> (#275, Teil B), Stufe „HA-Bereich“ (#292). Auffälligkeiten und Grafik folgen (#276, #277).
+> (#275, Teil B), Stufe „HA-Bereich“ (#292). Auffälligkeiten (#276). Grafik „Kette pro Objekt“ (#277): Teil A Backend (API), Teil B Seite folgt.
 
 ## Zweck
 
@@ -316,11 +316,50 @@ Tabelle `knxGraphVersions` (id, createdAt, contentHash, accountId, meta, graphJs
 group, dashboard, ets_function, room`. Kanten: `contains, sends, receives, binds, trigger, condition, action, calls, input,
 shows, operates, installed_in, effect_in`.
 
+### Requirement: Kette pro Objekt (API)
+`GET /api/knx/chain` MUSS die Kette um ein Objekt aus dem neuesten gespeicherten Graphen in Kanalansicht (ein Kasten
+je Gerätekanal, Notizen geschwärzt) liefern, berechnet von der reinen Funktion `knx_chain.chain`. Der Einstieg
+(`query` oder `nodeId`, höchstens 200 Zeichen) und die Tiefe sind die von `explain_links` (`knx_explain.resolve`,
+`parse_depth`, Standard 2, 1..4, Ungültiges gibt den Standard). Mehrere Treffer MÜSSEN als Kandidatenliste kommen,
+nie geraten. Jeder Knoten hat eine Spalte (`layer`, negativ stromaufwärts, positiv stromabwärts) und eine Zeile;
+Kanten tragen eine Art (`schaltet`, `liest`, `loest_aus`, `bedingung`, `enthaelt`), `derived` nur an „kann senden“-
+Kanten. Eine Stufe ist ein Akteur (Kanal, Logikbaustein, Automation, Skript, Szene); GAs und Entitäten zählen nicht.
+Höchstens 80 Knoten und 12 je Spalte, Gekapptes steht in `hidden`; das Zentrum und seine direkten GAs und Entitäten
+werden nie gekappt und dürfen die 80 überschreiten. Eine GA ist nur dann Status-GA (`liest`), wenn alle Entitäten sie
+ausschließlich als `state` binden; bindet dieselbe Entität sie auch zum Schalten, entfällt die `state`-Kante dieses
+Paares. Aktoren, die eine Schalt-GA direkt vor dem Zentrum empfangen, stehen in dessen Spalte. Ein Kanal, der eine
+GA nur liest (Status-Eingang eines Tasters), ist Endpunkt: weder seine anderen Status-Eingänge noch was er schaltet
+gehören zur Kette (außer er ist das Zentrum). Hinter einem Akteur der letzten Stufe stehen nur noch seine direkten
+GAs bzw. Entitäten, und je Seite gibt es höchstens `2 · Tiefe + 2` Spalten. Es gibt kein Modellwerkzeug dazu. **[Muss]**
+
+Quelle: `backend/app/knx_chain.py`, `backend/app/routes/knx.py`
+
+#### Szenario: Einzeltreffer
+- WENN `query=light.decke` genau eine Entität findet
+- DANN enthält die Antwort `center`, `nodes`, `edges`, `hidden`, `truncated` samt `versionId`
+
+#### Szenario: Schalt-GA zugleich als Status gebunden
+- WENN eine Licht-Entität ihre Schalt-GA auch als `state` bindet
+- DANN ist die Kante GA → Aktor `schaltet` und der Aktor steht in Spalte 0
+
+#### Szenario: Taster liest Status vieler Lichter
+- WENN ein Binäreingang die Status-GAs mehrerer Lichter liest und eines davon schaltet
+- DANN zeigt die Kette dieses Lichts den Binäreingang als Sender, aber nicht die anderen Lichter
+
+#### Szenario: Mehrdeutig
+- WENN die Suche mehrere Objekte trifft
+- DANN antwortet die Route mit `candidates` und `total` statt mit einer Kette
+
+#### Szenario: Kein Graph
+- WENN noch kein Graph gespeichert ist
+- DANN `{"available": false}`; ohne `query` und `nodeId` 422, unbekannte `nodeId` 404
+
 ## Schnittstellen
 
 | Methode | Pfad | Rolle | Zweck |
 |---|---|---|---|
 | GET | `/api/knx/graph?detail=channel\|ko&version=<id>` | alle | Graph als JSON (`versionId`, `createdAt`, `meta`, `detail`, `nodes`, `edges`); ohne Version die neueste; ohne Daten `{"available": false, …}`; ungültiges `detail` 422, unbekannte Version 404 |
+| GET | `/api/knx/chain?query=&nodeId=&depth=` | alle | Kette um ein Objekt (`center`, `depth`, `nodes`, `edges`, `hidden`, `truncated`, `versionId`) oder `candidates`; `{available: false}` ohne Graph, `{found: false}` ohne Treffer; 422 ohne `query`/`nodeId` oder über 200 Zeichen, 404 unbekannte `nodeId` |
 | GET | `/api/knx/graph/versions` | alle | Versionen, neueste zuerst |
 | GET | `/api/knx/notes` | alle | `{nodeId: {note, orphaned}}`; `note` nur für ADMIN im Original, sonst geschwärzt |
 | PUT | `/api/knx/notes` | ADMIN | `{nodeId, note}` speichern, leerer Text löscht; 404 unbekannter Knoten/KO, 422 über 1000 Zeichen |
@@ -331,7 +370,7 @@ shows, operates, installed_in, effect_in`.
 
 `detail=channel` fasst die KOs je Gerätekanal zusammen (`attrs.viaKo`, `attrs.summary`), `detail=ko` liefert die KO-genaue Ebene.
 
-Test: `backend/tests/test_knx_api.py`
+Test: `backend/tests/test_knx_api.py`, `backend/tests/test_knx_chain.py`
 
 ## Nicht-Ziele und Grenzen
 

@@ -5,7 +5,7 @@
 
 Lücken: **0**
 
-## Routen (83)
+## Routen (84)
 
 | Eintrag | Spec |
 |---|---|
@@ -43,6 +43,7 @@ Lücken: **0**
 | `GET /api/docs/{slug}/versions/{version_id}` | [dokumentation](capabilities/dokumentation/spec.md) |
 | `POST /api/docs/{slug}/versions/{version_id}/restore` | [dokumentation](capabilities/dokumentation/spec.md) |
 | `GET /api/health` | [auth-und-rollen](capabilities/auth-und-rollen/spec.md), [setup-wizard](capabilities/setup-wizard/spec.md) |
+| `GET /api/knx/chain` | [knx-verknuepfungen](capabilities/knx-verknuepfungen/spec.md) |
 | `GET /api/knx/findings` | [knx-verknuepfungen](capabilities/knx-verknuepfungen/spec.md) |
 | `DELETE /api/knx/findings/ack` | [knx-verknuepfungen](capabilities/knx-verknuepfungen/spec.md) |
 | `PUT /api/knx/findings/ack` | [knx-verknuepfungen](capabilities/knx-verknuepfungen/spec.md) |
