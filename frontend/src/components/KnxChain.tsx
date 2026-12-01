@@ -61,7 +61,11 @@ export default function KnxChainView({ chain, onSelect }: { chain: KnxChain; onS
   function edgePath(e: KnxChainEdge) {
     const a = pos.get(e.src), b = pos.get(e.dst);
     if (!a || !b) return null;
-    const forward = a.x <= b.x;
+    if (a.x === b.x) { // same column: an arc out to the right, never through the boxes
+      const x = a.x + BOX_W, y1 = a.y + BOX_H / 2, y2 = b.y + BOX_H / 2, bulge = x + COL_GAP / 2;
+      return { d: `M${x},${y1} C${bulge},${y1} ${bulge},${y2} ${x},${y2}`, lx: x + COL_GAP * 0.4, ly: (y1 + y2) / 2 };
+    }
+    const forward = a.x < b.x;
     const x1 = forward ? a.x + BOX_W : a.x, y1 = a.y + BOX_H / 2;
     const x2 = forward ? b.x : b.x + BOX_W, y2 = b.y + BOX_H / 2;
     const mx = (x1 + x2) / 2;

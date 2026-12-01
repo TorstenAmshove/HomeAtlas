@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type KnxChainResult } from "../../lib/api";
+import { useSearchParams } from "react-router-dom";
+import { api, ApiError, type KnxChainResult } from "../../lib/api";
 import KnxChainView from "../../components/KnxChain";
 import { Skeleton } from "../../components/Skeleton";
 import { useUrlState } from "../../lib/useUrlState";
@@ -14,14 +15,17 @@ import "./geraete.css";
 const DEPTHS = ["1", "2", "3", "4"];
 
 export default function KnxLinksPage() {
-  const [q, setQ] = useUrlState("q");
+  const [q] = useUrlState("q");
   const [node, setNode] = useUrlState("node");
+  const [, setParams] = useSearchParams();
   const [depthRaw, setDepth] = useUrlState("tiefe", "2");
   const depth = DEPTHS.includes(depthRaw) ? depthRaw : "2";
   const [input, setInput] = useState(q);
   const [result, setResult] = useState<KnxChainResult | null>(null);
   const [error, setError] = useState("");
   const seq = useRef(0);
+
+  useEffect(() => { setInput(q); }, [q]); // Back or a link with ?q= must not leave a stale search field
 
   useEffect(() => {
     if (!q.trim() && !node) { setResult(null); setError(""); return; }
@@ -31,15 +35,25 @@ export default function KnxLinksPage() {
       .then((r) => { if (mine === seq.current) { setResult(r); setError(""); } })
       .catch((e) => {
         if (mine !== seq.current) return;
-        setResult({ available: true, found: false, query: node || q });
-        setError(e instanceof Error && !/404/.test(e.message) ? e.message : "");
+        if (e instanceof ApiError && e.status === 404) { // the node is not in the current graph (any more)
+          setResult({ available: true, found: false, query: node || q });
+          setError("");
+        } else {
+          setError(e instanceof Error ? e.message : String(e));
+        }
       });
   }, [q, node, depth]);
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    setNode("", { push: true });
-    setQ(input.trim(), { push: true });
+    // one update for both: two setSearchParams calls in a row would both start from the old URL, and the
+    // leftover `node` (which wins on the server) would keep showing the previous chain
+    setParams((current) => {
+      const next = new URLSearchParams(current);
+      next.delete("node");
+      if (input.trim()) next.set("q", input.trim()); else next.delete("q");
+      return next;
+    });
   }
 
   function select(id: string) { setNode(id, { push: true }); }
@@ -58,7 +72,12 @@ export default function KnxLinksPage() {
         <button type="submit" className="geraete-btn primary">Suchen</button>
       </form>
       {error && <p className="geraete-quiet" role="alert">{error}</p>}
-      {!q.trim() && !node && <p className="geraete-quiet">Suche ein Objekt, um die Kette darum zu sehen: wer es schaltet, was es schaltet und wer den Status liest.</p>}
+      {!q.trim() && !node && (
+        <div className="geraete-empty">
+          <h2>Objekt wählen</h2>
+          <p>Suche ein Objekt, um die Kette darum zu sehen: wer es schaltet, was es schaltet und wer den Status liest.</p>
+        </div>
+      )}
       {(q.trim() || node) && !result && !error && <Skeleton />}
       {result && !result.available && <p className="geraete-quiet">Es liegt noch kein KNX-Verknüpfungsgraph vor. Er entsteht beim nächsten Scan, wenn Home Assistant mit KNX angebunden ist.</p>}
       {result && result.available && !result.found && <p className="geraete-quiet">Nichts gefunden für „{result.query}“.</p>}
@@ -75,7 +94,7 @@ export default function KnxLinksPage() {
       {chain && (
         <>
           {chain.hinweis && <p className="geraete-quiet">{chain.hinweis}</p>}
-          {chain.truncated && <p className="geraete-quiet">Die Kette ist gekürzt, erhöhe die Tiefe nicht weiter oder wähle einen Knoten.</p>}
+          {chain.truncated && <p className="geraete-quiet">Die Kette ist gekürzt. Verringere die Tiefe oder klicke einen Knoten an, um die Kette um ihn zu sehen.</p>}
           <KnxChainView chain={chain} onSelect={select} />
         </>
       )}
