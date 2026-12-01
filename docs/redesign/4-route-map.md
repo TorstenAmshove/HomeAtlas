@@ -23,6 +23,7 @@ Vorgeschlagener Bereich = Vorschlag für Phase 3 (Mockup-Shell nutzt ihn schon).
 | `/geraete/:id` | SystemDetailPage | alle (Aktionen admin) | **Geräte → (Detail)** | Bearbeiten/Speichern/Abbrechen · Löschen · Gerät auslesen · Gerät neu starten · Zusammenführen (MergePanel) · Fehlerprotokoll · Konfigurationsverlauf ansehen · Secret anzeigen · SSH-Schlüssel erzeugen · SSH-Konsole · Docker: Starten/Stoppen/Neu starten/Logs/Live-Logs/Konsole · Remote-Container & Proxmox-Gäste: Starten/Stoppen/Neu starten/Logs/System-Logs/Aufgabenprotokoll/Konsole/noVNC · Shelly Ein/Aus · HA-Entity Ein/Aus · Links: Weboberfläche, Hersteller-Doku, eigene Doku |
 | `/plan` | PlanPage | alle | **Geräte → Netzplan** (+ **Start**-Status) | Physisch / Layer 3 · Gerät im Plan antippen · DNS testen · Jetzt prüfen (admin) · Speedtest |
 | `/netze` | NetworksPage | alle | **Geräte → Netze & WLAN** | Bearbeiten/Speichern je Netz (admin) |
+| `/knx` | KnxFindingsPage | alle | **Geräte → KNX** | Quittieren/Aufheben (admin) |
 | `/dokumentation` | DocsPage | alle | **Hilfe → Dokumentation** | Kapitel wählen · Zur Notfall-Checkliste · Alles neu erzeugen (admin) |
 | `/dokumentation/:slug` | DocsPage | alle | **Hilfe → Dokumentation** | Bearbeiten/Speichern · Notiz hinzufügen/bearbeiten · Verlauf · Ansehen · Wiederherstellen · Zurück zum aktuellen Stand · Neu erzeugen (admin) |
 | `/assistent` | ChatPage | alle | **Hilfe → Assistent** | Senden · Spracheingabe · Vorschlag antippen · Unterhaltung wählen · Neue Unterhaltung |

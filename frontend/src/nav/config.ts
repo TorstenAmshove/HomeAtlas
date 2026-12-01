@@ -41,6 +41,7 @@ export const AREAS: Area[] = [
       { id: "liste", label: "Liste", path: "/geraete" },
       { id: "plan", label: "Netzplan", path: "/plan" },
       { id: "netze", label: "Netze & WLAN", path: "/netze" },
+      { id: "knx", label: "KNX", path: "/knx" },
     ],
   },
   {
@@ -87,6 +88,7 @@ export const ROUTES: RouteEntry[] = [
   { path: "/geraete/:id", area: "geraete", tab: "liste", title: "Gerät" },
   { path: "/plan", area: "geraete", tab: "plan", title: "Netzplan" },
   { path: "/netze", area: "geraete", tab: "netze", title: "Netze & WLAN" },
+  { path: "/knx", area: "geraete", tab: "knx", title: "KNX-Auffälligkeiten" },
   { path: "/dokumentation", area: "hilfe", tab: "doku", title: "Dokumentation" },
   { path: "/dokumentation/:slug", area: "hilfe", tab: "doku", title: "Dokumentation", sibling: true },
   { path: "/assistent", area: "hilfe", tab: "assistent", title: "Assistent" },

@@ -217,6 +217,27 @@ Begründung mitgeliefert). Quittierungen liegen in `knxFindingAcks`, nicht im Gr
 - WENN ein Mitglied `PUT /api/knx/findings/ack` aufruft
 - DANN 403
 
+### Requirement: Seite „KNX“ für Auffälligkeiten
+Die Route `/knx` (Bereich Geräte, Tab „KNX“, alle Rollen) MUSS die Auffälligkeiten des neuesten Graphen zeigen:
+Umschalter offen/quittiert mit Zählern, Filter nach Art, je Eintrag Schwere, Art, Detail, beteiligte Objekte und
+Link auf das Kapitel „KNX & Verknüpfungen“. Wiederbelebte Einträge MÜSSEN mit der früheren Begründung markiert sein.
+Nur Admins DÜRFEN Schaltflächen zum Quittieren (Begründung Pflicht) und Aufheben sehen; die Durchsetzung bleibt
+`require_admin`. Ohne Graph MUSS ein Leerzustand erscheinen. **[Muss]**
+
+Quelle: `frontend/src/pages/geraete/KnxFindingsPage.tsx`
+
+#### Szenario: Mitglied öffnet die Seite
+- WENN ein Mitglied `/knx` öffnet
+- DANN sieht es die Liste ohne Schaltflächen zum Quittieren
+
+#### Szenario: Admin quittiert ohne Begründung
+- WENN ein Admin im Quittier-Dialog ohne Begründung bestätigt oder der Server die Quittierung ablehnt
+- DANN bleibt der Dialog samt getippter Begründung offen und zeigt den Fehler
+
+#### Szenario: Noch kein Graph
+- WENN noch kein Scan einen Verknüpfungsgraphen gespeichert hat
+- DANN zeigt `/knx` den Leerzustand „Noch kein Verknüpfungsgraph“
+
 ### Requirement: Raum bestimmen (Wirkort)
 Das System MUSS den Raum einer Gruppenadresse in dieser Reihenfolge bestimmen, die erste eindeutige Quelle gewinnt:
 (1) ETS-Funktion → Raum, nur wenn der Raum `attrs.kind == "room"` hat (Verteiler, Geschoss, Gebäude zählen nicht; widersprüchliche
