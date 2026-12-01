@@ -104,9 +104,10 @@ export default function KnxFindingsPage() {
               Quittiert ({data.counts.acknowledged})
             </button>
             <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Nach Art filtern">
+              {/* counts.byKind counts open findings only, so the numbers are shown in "Offen" only */}
               <option value="">Alle Arten</option>
               {Object.entries(KIND_LABELS).map(([id, label]) => (
-                <option key={id} value={id}>{label}{data.counts.byKind[id] ? ` (${data.counts.byKind[id]})` : ""}</option>
+                <option key={id} value={id}>{label}{status === "open" && data.counts.byKind[id] ? ` (${data.counts.byKind[id]})` : ""}</option>
               ))}
             </select>
             <Link className="geraete-btn" to="/dokumentation/knx-verknuepfungen">Zum KNX-Kapitel</Link>
