@@ -385,3 +385,65 @@ def test_ack_survives_new_graph_version(client):
     src["base"]["project_info"]["last_modified"] = "2027-01-01T00:00:00Z"
     _store(src)
     assert client.get("/api/knx/findings?status=acknowledged").json()["items"][0]["key"] == KEY
+
+
+# --- chain per object (#277) ---------------------------------------------------------------------
+
+def test_chain_endpoint_single_hit(client):
+    version = _store()
+    body = client.get("/api/knx/chain", params={"query": "light.decke"}).json()
+    assert body["available"] and body["found"] and body["versionId"] == version and body["center"] == "ent:light.decke"
+    assert {n["id"] for n in body["nodes"]} >= {"ent:light.decke", "ga:1/1/1"} and body["depth"] == 2
+
+
+def test_chain_endpoint_candidates(client):
+    _store()
+    body = client.get("/api/knx/chain", params={"query": "a"}).json()
+    assert body["found"] and body["candidates"] and body["total"] >= 2 and "nodes" not in body
+
+
+def test_chain_endpoint_node_id_wins(client):
+    _store()
+    body = client.get("/api/knx/chain", params={"query": "zzz", "nodeId": "ga:1/1/1", "depth": 1}).json()
+    assert body["center"] == "ga:1/1/1" and body["depth"] == 1
+
+
+def test_chain_endpoint_unknown_node_404(client):
+    _store()
+    assert client.get("/api/knx/chain", params={"nodeId": "nope"}).status_code == 404
+
+
+def test_chain_endpoint_not_found(client):
+    _store()
+    assert client.get("/api/knx/chain", params={"query": "gibt-es-nicht-xyz"}).json() == {
+        "available": True, "found": False, "query": "gibt-es-nicht-xyz"}
+
+
+def test_chain_endpoint_no_graph(client):
+    assert client.get("/api/knx/chain", params={"query": "x"}).json() == {"available": False}
+    assert client.get("/api/knx/chain").status_code == 422
+
+
+def test_chain_endpoint_note_redacted_for_member_and_admin(client):
+    _store()
+    db.set_knx_note("ga:1/1/1", "Passwort: geheim123 token=abcdef123456789012345678")
+    for role in (auth.ROLE_MEMBER, auth.ROLE_ADMIN):
+        main.app.dependency_overrides[main.current_user] = lambda role=role: {"role": role, "username": "u"}
+        body = client.get("/api/knx/chain", params={"nodeId": "ga:1/1/1"}).json()
+        note = next(n for n in body["nodes"] if n["id"] == "ga:1/1/1")["note"]
+        assert note == knx_graph.redact_note("Passwort: geheim123 token=abcdef123456789012345678")
+
+
+def test_chain_endpoint_overlong_query_422(client):
+    assert client.get("/api/knx/chain", params={"query": "x" * 201}).status_code == 422
+
+
+def test_chain_endpoint_invalid_depth_uses_default(client):
+    _store()
+    assert client.get("/api/knx/chain", params={"nodeId": "ga:1/1/1", "depth": 99}).json()["depth"] == 4
+    assert client.get("/api/knx/chain", params={"nodeId": "ga:1/1/1", "depth": "abc"}).json()["depth"] == 2
+
+
+def test_chain_endpoint_requires_login(temp_db):
+    main.app.dependency_overrides.clear()
+    assert TestClient(main.app).get("/api/knx/chain?query=x").status_code == 401

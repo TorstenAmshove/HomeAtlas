@@ -15,10 +15,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .. import auth, db, docs, knx_graph, pipeline
+from .. import auth, db, docs, knx_chain, knx_explain, knx_graph, pipeline
 from ..deps import current_user, require_admin
 from .. import knx_findings
 from ..knx_notes import NOTE_MAX, REASON_MAX, clean_note
@@ -43,6 +43,30 @@ async def get_knx_graph(detail: Literal["channel", "ko"] = "channel", version: s
         graph = knx_graph.collapse_channels(graph)
     return {"available": True, "versionId": record["id"], "createdAt": record["createdAt"],
             "meta": record["meta"], "detail": detail, "nodes": graph["nodes"], "edges": graph["edges"]}
+
+
+@router.get("/api/knx/chain")
+async def get_knx_chain(query: str = Query("", max_length=200), nodeId: str = Query("", max_length=200),
+                        depth: str | None = Query(None, max_length=10), _: dict = Depends(current_user)) -> dict:
+    """Chain around one object for the picture (#277): same entry point (`knx_explain.resolve`) and depth as the
+    assistant, computed from the newest stored graph in channel view with redacted notes. Several hits give a
+    candidate list instead of a guess. Always the newest version; reads only, no tool for the model."""
+    if not query.strip() and not nodeId:
+        raise HTTPException(422, "Es fehlt query oder nodeId.")
+    record = db.get_graph()
+    if record is None:
+        return {"available": False}
+    graph = knx_graph.collapse_channels(knx_graph.apply_notes(record["graph"], db.list_knx_notes()))
+    if nodeId and nodeId not in {n["id"] for n in graph["nodes"]}:
+        raise HTTPException(404, "Diesen Knoten gibt es im aktuellen Verknüpfungsgraphen nicht.")
+    hit = knx_explain.resolve(graph, query, nodeId)
+    if "error" in hit:
+        return {"available": True, "found": False, "query": query}
+    if "candidates" in hit:
+        return {"available": True, "found": True, "candidates": hit["candidates"], "total": hit["total"],
+                "note": hit["note"]}
+    return {"available": True, "found": True, "versionId": record["id"], "createdAt": record["createdAt"],
+            **knx_chain.chain(graph, hit["node"], depth)}
 
 
 @router.get("/api/knx/graph/versions")

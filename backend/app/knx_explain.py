@@ -62,9 +62,10 @@ def _loose(text: object) -> str:
     return _norm(str(text or "").replace("_", " "))
 
 
-class _Index:
+class Index:
     def __init__(self, graph: dict) -> None:
         self.nodes: dict[str, dict] = {n["id"]: n for n in graph.get("nodes") or []}
+        self.edges: list[dict] = list(graph.get("edges") or [])
         self.out: dict[str, list[dict]] = {}
         self.inn: dict[str, list[dict]] = {}
         for edge in graph.get("edges") or []:
@@ -106,7 +107,7 @@ def resolve(graph: dict, query: str = "", node_id: str = "") -> dict:
     `node_id` wins over `query` and must exist in the graph. Otherwise the first stage with a hit decides:
     exact entity_id / GA address / physical address, then exact name, then substring.
     """
-    index = _Index(graph)
+    index = Index(graph)
     if node_id:
         node = index.nodes.get(str(node_id))
         if node is None:
@@ -160,7 +161,7 @@ def _with_note(entry: dict, node: dict) -> dict:
     return entry
 
 
-def _neighbour_labels(index: _Index, node_id: str, edge_type: str, *, incoming: bool = False) -> list[str]:
+def _neighbour_labels(index: Index, node_id: str, edge_type: str, *, incoming: bool = False) -> list[str]:
     edges = index.ins(node_id, edge_type) if incoming else index.outs(node_id, edge_type)
     labels = []
     for edge in edges:
@@ -170,7 +171,7 @@ def _neighbour_labels(index: _Index, node_id: str, edge_type: str, *, incoming: 
     return labels[:_NEIGHBOURS_MAX]
 
 
-def _actor_entry(index: _Index, node: dict) -> dict:
+def _actor_entry(index: Index, node: dict) -> dict:
     entry = {**_ref(node)}
     if node["type"] == "automation":
         entry["aktiv"] = node["attrs"].get("enabled", True)
@@ -192,7 +193,7 @@ def _add_ga(entry: dict, ga: dict) -> None:
         entry["ga"].append(text)
 
 
-def _add_senders(index: _Index, col: _Collector, ga: dict, depth_left: int, seen: set[str], via: str = "",
+def _add_senders(index: Index, col: _Collector, ga: dict, depth_left: int, seen: set[str], via: str = "",
                  skip: frozenset[str] = frozenset(), logic_input: bool = False) -> None:
     """`skip` = boxes that do not count as senders on `ga` itself (not passed on to logic inputs).
     `logic_input` = `ga` is an input of a logic block, so its senders do not reach the target."""
@@ -217,7 +218,7 @@ def _add_senders(index: _Index, col: _Collector, ga: dict, depth_left: int, seen
                                          "nicht direkt")
 
 
-def _add_actors(index: _Index, col: _Collector, node: dict, depth_left: int, seen: set[str]) -> None:
+def _add_actors(index: Index, col: _Collector, node: dict, depth_left: int, seen: set[str]) -> None:
     """Automations/scripts that act on `node`, then (while depth is left) whoever calls those."""
     for edge in index.ins(node["id"], "action", "calls"):
         actor = index.nodes.get(edge["src"])
@@ -234,7 +235,7 @@ def _section(items: list[dict]) -> dict:
     return {"items": items[:_SECTION_MAX], "total": len(items), "truncated": len(items) > _SECTION_MAX}
 
 
-def _target_gas(index: _Index, node: dict) -> tuple[list[dict], list[dict], list[dict]]:
+def _target_gas(index: Index, node: dict) -> tuple[list[dict], list[dict], list[dict]]:
     """-> (switch GAs, status GAs, HA entities) for the target.
 
     An entity/group: its bound GAs by role. A channel or logic block (an actuator box such as a DALI
@@ -266,11 +267,11 @@ def _target_gas(index: _Index, node: dict) -> tuple[list[dict], list[dict], list
     return switch, state, sorted(entities.values(), key=lambda n: n["id"])
 
 
-def _receiver_kos(index: _Index, ga: dict) -> set[str]:
+def _receiver_kos(index: Index, ga: dict) -> set[str]:
     return {ko for edge in index.outs(ga["id"], "receives") for ko in edge["attrs"].get("viaKo") or []}
 
 
-def _extra_gas(index: _Index, switch: list[dict], skip: set[str]) -> list[tuple[dict, dict]]:
+def _extra_gas(index: Index, switch: list[dict], skip: set[str]) -> list[tuple[dict, dict]]:
     """-> [(extra GA, box)]: other GAs that also switch what a switch GA of an entity switches.
 
     The display graph folds KOs into boxes; `receives.attrs.viaKo` still names them. Sharing one KO is not
@@ -295,7 +296,7 @@ def _extra_gas(index: _Index, switch: list[dict], skip: set[str]) -> list[tuple[
     return sorted(found.values(), key=lambda t: (t[0]["attrs"].get("address") or t[0]["id"], t[1]["id"]))
 
 
-def _ha_can_send(index: _Index, ga: dict) -> bool:
+def _ha_can_send(index: Index, ga: dict) -> bool:
     """Home Assistant is no sender in the ETS project, but writes on GAs an entity switches through."""
     return any(e["attrs"].get("role") in ("switch", "unknown") for e in index.outs(ga["id"], "binds"))
 
@@ -309,7 +310,7 @@ def explain_full(graph: dict, node: dict, depth: object = None) -> tuple[dict, l
     only asks the first few: direct GAs, extra GAs, status GAs. Within the first two, GAs with a sender in the
     ETS project come before those only Home Assistant can send on (each group sorted by address). Status GAs
     are last because they do not say who switched."""
-    index = _Index(graph)
+    index = Index(graph)
     levels = parse_depth(depth)
     result: dict = {"ziel": _with_note(_ref(node), node), "tiefe": levels}
     if node["type"] not in ("ha_entity", "group", "channel", "logic"):
@@ -429,7 +430,7 @@ def _with_note_hint(result: dict, hinweis: str) -> str:
     return f"{hinweis} {_MANUAL_NOTE_HINT}" if _has_note(result) else hinweis
 
 
-def _neighbours(index: _Index, node: dict) -> dict:
+def _neighbours(index: Index, node: dict) -> dict:
     def rows(edges: list[dict], key: str) -> dict:
         items = []
         for edge in edges:
@@ -472,7 +473,7 @@ def resolve_sender(graph: dict, source: str, ga_address: str) -> dict | None:
 
     The device is chosen by the address, never guessed; the channels are those of THAT device with a
     `sends` edge on the GA (several are listed, not picked)."""
-    index = _Index(graph)
+    index = Index(graph)
     device = index.nodes.get(f"dev:{source}")
     if device is None:
         return None
