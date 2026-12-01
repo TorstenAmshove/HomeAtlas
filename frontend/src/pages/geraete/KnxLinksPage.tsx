@@ -31,6 +31,7 @@ export default function KnxLinksPage() {
     if (!q.trim() && !node) { setResult(null); setError(""); return; }
     const mine = ++seq.current;
     setResult(null);
+    setError(""); // an old error must not hide the skeleton of the next load
     api.getKnxChain({ query: q, nodeId: node, depth })
       .then((r) => { if (mine === seq.current) { setResult(r); setError(""); } })
       .catch((e) => {

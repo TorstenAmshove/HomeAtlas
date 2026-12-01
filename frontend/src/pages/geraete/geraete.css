@@ -317,6 +317,8 @@
 .app-shell .geraete-page .knx-node.off { opacity: .55; }
 .app-shell .geraete-page .knx-node:hover rect, .app-shell .geraete-page .knx-node:focus rect { stroke: var(--c-text); }
 .app-shell .geraete-page .knx-node:focus { outline: none; }
+/* keyboard focus must stay visible on the centre box too (same stroke colour there): a dashed ring outside */
+.app-shell .geraete-page .knx-node:focus-visible rect { stroke-width: 3; stroke-dasharray: 5 3; }
 .app-shell .geraete-page .knx-node-type { fill: var(--c-muted); font-size: 10.5px; }
 .app-shell .geraete-page .knx-node-label { fill: var(--c-text); font-size: 12.5px; font-weight: 600; }
 .app-shell .geraete-page .knx-edge path { stroke: var(--c-muted); }
