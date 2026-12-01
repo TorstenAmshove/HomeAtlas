@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../App";
 import { api, type KnxFinding, type KnxFindings } from "../../lib/api";
@@ -33,22 +33,29 @@ export default function KnxFindingsPage() {
   const [target, setTarget] = useState<KnxFinding | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dialogError, setDialogError] = useState("");
+  // Only the newest request may set the list: a slower answer for a filter the user already left
+  // must not overwrite the one that matches the current filter.
+  const requestSeq = useRef(0);
 
   const load = useCallback(() => {
-    api.getKnxFindings(status, kind || undefined).then((result) => { setData(result); setError(""); })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+    const seq = ++requestSeq.current;
+    api.getKnxFindings(status, kind || undefined)
+      .then((result) => { if (seq === requestSeq.current) { setData(result); setError(""); } })
+      .catch((e) => { if (seq === requestSeq.current) setError(e instanceof Error ? e.message : String(e)); });
   }, [status, kind]);
   useEffect(load, [load]);
 
   async function acknowledge() {
     if (!target) return;
+    if (!reason.trim()) { setDialogError("Bitte eine Begründung angeben."); return; }
     setBusy(true);
     try {
-      await api.ackKnxFinding(target.key, reason);
-      setTarget(null); setReason(""); load();
+      await api.ackKnxFinding(target.key, reason.trim());
+      setTarget(null); setReason(""); setDialogError(""); load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-      setTarget(null);
+      // Keep the dialog (and the typed reason) open and show the error where the user is looking.
+      setDialogError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -126,7 +133,7 @@ export default function KnxFindingsPage() {
                   </div>
                   {isAdmin && item.state === "open" && (
                     <button type="button" className="secondary geraete-btn" aria-label={`Auffälligkeit quittieren: ${item.title}`}
-                            onClick={() => { setTarget(item); setReason(item.ack?.reason ?? ""); }}>Quittieren</button>
+                            onClick={() => { setTarget(item); setReason(item.ack?.reason ?? ""); setDialogError(""); }}>Quittieren</button>
                   )}
                   {isAdmin && item.state === "acknowledged" && (
                     <button type="button" className="secondary geraete-btn" aria-label={`Quittierung aufheben: ${item.title}`}
@@ -141,7 +148,8 @@ export default function KnxFindingsPage() {
       <ConfirmDialog open={target !== null} title="Auffälligkeit quittieren" confirmLabel="Quittieren" busy={busy}
                      consequences={[target ? `„${target.title}“ verschwindet aus den offenen Punkten.` : "",
                                     "Ändert sich die Ursache, erscheint sie wieder."]}
-                     onConfirm={acknowledge} onCancel={() => setTarget(null)}>
+                     onConfirm={acknowledge} onCancel={() => { setTarget(null); setDialogError(""); }}>
+        {dialogError && <div className="notice error" role="alert">{dialogError}</div>}
         <label className="field">
           Begründung (Pflicht, höchstens 500 Zeichen)
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={500} />
