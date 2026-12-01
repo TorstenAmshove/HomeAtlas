@@ -38,10 +38,19 @@ _NODE_ATTRS = ("address", "entityId", "enabled", "area")
 def _signal_edges(index: Index) -> list[tuple[str, str, str, bool, int]]:
     """-> [(from, to, kind, derived, kos)] in signal direction, only for the edge types the picture shows.
 
-    A GA that is bound as `state` to any entity counts as a status GA everywhere: all its `receives` edges become
-    `liest`, even if another entity binds the same GA as `switch` (rare; the GA is then a status GA as well).
+    A GA counts as a status GA (its `receives` edges become `liest`) only if every entity binds it as `state`. A GA
+    that some entity also binds to command (HA `state_address` = `address`, live 49 of 306 state GAs) is a switch
+    GA: the actuator receives a command there, and the `state` binding of that same pair is dropped, otherwise the
+    actuator would be drawn downstream of the entity and the chain would run on through everything the actuator does.
     """
-    state_gas = {e["src"] for e in index.edges if e["type"] == "binds" and e["attrs"].get("role") == "state"}
+    roles: dict[str, set] = {}
+    pair_roles: dict[tuple[str, str], set] = {}
+    for e in index.edges:
+        if e["type"] == "binds":
+            role = e["attrs"].get("role")
+            roles.setdefault(e["src"], set()).add(role)
+            pair_roles.setdefault((e["src"], e["dst"]), set()).add(role)
+    state_gas = {ga for ga, r in roles.items() if r == {"state"}}
     seen: dict[tuple[str, str, str], tuple[str, str, str, bool, int]] = {}
     for e in index.edges:
         src, dst, typ, attrs = e["src"], e["dst"], e["type"], e["attrs"]
@@ -53,6 +62,8 @@ def _signal_edges(index: Index) -> list[tuple[str, str, str, bool, int]]:
         elif typ == "receives":
             row = (src, dst, "liest" if src in state_gas else "schaltet")
         elif typ == "binds":
+            if attrs.get("role") == "state" and pair_roles[(src, dst)] - {"state"}:
+                continue  # the same entity commands on this GA: one switch edge, no loop back
             row = (dst, src, "liest") if attrs.get("role") == "state" else (src, dst, "schaltet")
         elif typ == "trigger":
             row = (dst, src, "loest_aus")
@@ -112,12 +123,14 @@ def chain(graph: dict, node: dict, depth: object = None) -> dict:
     for nid, hop in walk(ins, 0).items():
         if nid not in layers or hop <= layers[nid]:  # a tie goes upstream
             layers[nid] = -hop if hop else 0
-    # the actuators next to a switch GA (reached upstream, one step before the centre) sit in the centre's column
+    # the actuators next to a switch GA (reached upstream, one step before the centre) sit in the centre's column,
+    # even if a detour already reached them further out (live: a button that reads the actuator's status GA would
+    # put the actuator at -4, where the cap cuts it)
     for ga_id, layer in list(layers.items()):
         if layer == -1 and index.nodes[ga_id]["type"] == "ga" and levels >= 1:
             for edge in outs.get(ga_id, []):
-                if edge[2] == "schaltet" and index.nodes[edge[1]]["type"] in ("channel", "logic"):
-                    layers.setdefault(edge[1], 0)
+                if edge[2] == "schaltet" and index.nodes[edge[1]]["type"] in ("channel", "logic") and edge[1] != centre:
+                    layers[edge[1]] = 0
 
     protected = {centre} | {n for e in edges if centre in e[:2] for n in e[:2]
                             if index.nodes[n]["type"] in ("ga", "ha_entity", "group")}

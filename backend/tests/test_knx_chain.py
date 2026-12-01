@@ -132,6 +132,25 @@ def test_chain_cheaper_path_reached_later_still_counts():
     assert nodes["ent:m"]["layer"] == -2 and nodes["auto:k"]["layer"] == -3
 
 
+def test_chain_switch_ga_also_bound_as_state():
+    # HA `state_address` = `address`: the entity binds the switch GA as switch AND state (live 49 GAs). The GA stays
+    # a switch GA, the actuator sits in the centre column, and nothing behind the actuator is pulled in downstream.
+    g = _graph()
+    g["edges"] += [_e("ga:1", "ent:light", "binds", role="state")]
+    r = _chain(graph=g)
+    nodes = _by_id(r)
+    assert nodes["ga:1"]["layer"] == -1 and nodes["ch:act"]["layer"] == 0
+    assert _edge(r, "ga:1", "ch:act")["kind"] == "schaltet"
+    assert not any(e["src"] == "ent:light" and e["dst"] == "ga:1" for e in r["edges"])
+    # a button that also reads the actuator's status reaches the actuator upstream on a detour; it stays in column 0
+    g["edges"] += [_e("ga:2", "ch:btn", "receives")]
+    assert _by_id(_chain(graph=g))["ch:act"]["layer"] == 0
+    other = _graph()  # a GA that a second entity binds as state only stays a switch GA for the actuator
+    other["nodes"].append(_n("ent:other", "ha_entity", "Anzeige"))
+    other["edges"].append(_e("ga:1", "ent:other", "binds", role="state"))
+    assert _edge(_chain(graph=other), "ga:1", "ch:act")["kind"] == "schaltet"
+
+
 def test_chain_handles_cycles():
     g = _graph()
     g["nodes"].append(_n("script:s", "script", "Skript"))
