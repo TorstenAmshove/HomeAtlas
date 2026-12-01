@@ -197,3 +197,13 @@ def merge(findings: list[dict], acks: dict[str, dict]) -> list[dict]:
                     "revived": bool(ack) and not current,
                     "ack": {"reason": ack["reason"], "ackedBy": ack["ackedBy"], "ackedAt": ack["ackedAt"]} if ack else None})
     return out
+
+
+def counts(merged: list[dict]) -> dict:
+    """{open, acknowledged, byKind} of merged findings; `byKind` counts only open ones (filter chips, tool)."""
+    by_kind: dict[str, int] = {}
+    for item in merged:
+        if item["state"] == "open":
+            by_kind[item["kind"]] = by_kind.get(item["kind"], 0) + 1
+    return {"open": sum(by_kind.values()), "acknowledged": sum(1 for i in merged if i["state"] == "acknowledged"),
+            "byKind": by_kind}

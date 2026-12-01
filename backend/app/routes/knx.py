@@ -113,12 +113,7 @@ async def list_knx_findings(status: Literal["open", "acknowledged", "all"] = "op
         return {"available": False, "counts": {"open": 0, "acknowledged": 0, "byKind": {}}, "items": []}
     is_admin = user.get("role") == auth.ROLE_ADMIN
     merged = knx_findings.merge(record["findings"], db.list_finding_acks())
-    by_kind: dict[str, int] = {}
-    for item in merged:
-        if item["state"] == "open":
-            by_kind[item["kind"]] = by_kind.get(item["kind"], 0) + 1
-    counts = {"open": sum(by_kind.values()), "acknowledged": sum(1 for i in merged if i["state"] == "acknowledged"),
-              "byKind": by_kind}
+    counts = knx_findings.counts(merged)
     items = [i for i in merged if (status == "all" or i["state"] == status) and (kind is None or i["kind"] == kind)]
     if not is_admin:
         items = [{**i, "ack": {**i["ack"], "reason": knx_graph.redact_note(i["ack"]["reason"])}} if i["ack"] else i
