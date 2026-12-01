@@ -131,6 +131,9 @@
 - **K12 [Muss]** Der HA-Bereich einer Entität (eigener, sonst der ihres HA-Geräts) wird nur als aufgelöster Name an
   gebundenen Entitäten gespeichert, nie aus ETS-Gerät oder Einbauort abgeleitet; widersprüchliche Bereiche werden nicht
   geraten, ein ETS-Raum nur bei genau einem exakt gleichen Namen zugeordnet. ([ADR-0032](../adr/0032-ha-bereich-als-raumquelle.md))
+- **K13 [Muss]** Auffälligkeiten des KNX-Graphen werden beim Aufbau rein berechnet und mit der Version gespeichert;
+  Quittierungen liegen in eigener Tabelle, hängen an einem Fingerabdruck aus stabilen IDs (nie Labels) und nur der Admin
+  quittiert (mit Begründung, 1–500 Zeichen). ([ADR-0033](../adr/0033-auffaelligkeiten-im-knx-graph-quittieren.md))
 - **K4 [Muss]** Werkzeugergebnisse sind in der Größe begrenzt; eine Kürzung wird dem Modell
   mitgeteilt. Die Zahl der LLM-Aufrufe pro Antwort ist begrenzt.
 - **K5 [Muss]** Anbieter frei wählbar: Anthropic Claude, OpenAI, Google Gemini, DeepSeek, lokales

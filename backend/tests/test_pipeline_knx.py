@@ -107,3 +107,11 @@ def test_note_survives_second_scan(temp_db, monkeypatch):
     _go(monkeypatch, {**ok, "sources": changed})  # a real second version
     assert len(db.list_graph_versions()) == 2
     assert db.list_knx_notes() == {"logic:1.1.1/CH-9": "UND aus Präsenz und Dämmerung, 5 min Nachlauf"}
+
+
+def test_findings_computed_on_scan(temp_db, monkeypatch):
+    _ha(temp_db)
+    src = sources()
+    src["project"]["group_addresses"]["9/9/9"] = {"name": "Verwaist", "address": "9/9/9", "identifier": "GA-99"}
+    _go(monkeypatch, {"ok": True, "available": True, "error": "", "warnings": [], "sources": src})
+    assert "ga_ohne_ko|ga:9/9/9" in [f["key"] for f in db.get_graph()["findings"]]

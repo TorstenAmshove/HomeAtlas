@@ -1,8 +1,9 @@
-import pytest
 import copy
 import sqlite3
 
-from app import db, knx_graph
+import pytest
+
+from app import db, knx_findings, knx_graph
 from tests.knx_helpers import sources
 
 
@@ -121,3 +122,57 @@ def test_orphan_note_reattaches_when_node_returns(temp_db):
     from app import knx_graph
     out = knx_graph.apply_notes(db.get_graph()["graph"], db.list_knx_notes())
     assert next(n for n in out["nodes"] if n["id"] == "logic:1.1.1/CH-9")["attrs"]["note"] == "n"
+
+
+# --- findings (#276) ---------------------------------------------------------------------------------
+
+def test_findings_stored_with_version(temp_db):
+    graph = _graph()
+    db.save_graph_if_changed(graph)
+    assert db.get_graph()["findings"] == knx_findings.compute(graph)
+    with db._conn() as conn:
+        assert conn.execute("SELECT findingsJson FROM knxGraphVersions").fetchone()[0] is not None
+
+
+def test_rule_change_new_version(temp_db):
+    graph = _graph()
+    assert db.save_graph_if_changed(graph, "", [])["changed"]
+    assert db.save_graph_if_changed(graph, "", [])["changed"] is False
+    assert db.save_graph_if_changed(graph, "", [{"key": "x"}])["changed"]
+
+
+def test_same_graph_same_findings_no_new_version(temp_db):
+    db.save_graph_if_changed(_graph())
+    assert db.save_graph_if_changed(_graph())["changed"] is False
+
+
+def test_column_added_to_existing_db(temp_db):
+    with db._conn() as conn:
+        conn.execute("ALTER TABLE knxGraphVersions DROP COLUMN findingsJson")
+    db.init_db()
+    with db._conn() as conn:
+        assert "findingsJson" in {r["name"] for r in conn.execute("PRAGMA table_info(knxGraphVersions)")}
+
+
+def test_null_findings_computed_on_read(temp_db):
+    graph = _graph()
+    db.save_graph_if_changed(graph)
+    with db._conn() as conn:
+        conn.execute("UPDATE knxGraphVersions SET findingsJson = NULL")
+    assert db.get_graph()["findings"] == knx_findings.compute(graph)
+
+
+def test_ack_roundtrip_survives_retention(temp_db, monkeypatch):
+    db.set_finding_ack("ga_ohne_ko|ga:1/1/1", "ga_ohne_ko", "ga:1/1/1", "abc", "  gewollt \n", "admin")
+    monkeypatch.setattr("app.db.knx._KNX_VERSION_KEEP", 1)
+    for stamp in ("2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z"):
+        src = sources()
+        src["base"]["project_info"]["last_modified"] = stamp
+        db.save_graph_if_changed(knx_graph.build_graph(src))
+    ack = db.list_finding_acks()["ga_ohne_ko|ga:1/1/1"]
+    assert ack["reason"] == "gewollt" and ack["fingerprint"] == "abc" and ack["ackedBy"] == "admin"
+    assert db.delete_finding_ack("ga_ohne_ko|ga:1/1/1") and not db.delete_finding_ack("ga_ohne_ko|ga:1/1/1")
+    with pytest.raises(ValueError):
+        db.set_finding_ack("k", "k", "s", "f", "   ", "a")
+    with pytest.raises(ValueError):
+        db.set_finding_ack("k", "k", "s", "f", "x" * 501, "a")

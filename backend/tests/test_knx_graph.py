@@ -526,3 +526,13 @@ def test_group_address_style_in_meta():
     from tests.knx_helpers import rooms_sources
     assert knx_graph.build_graph(rooms_sources())["meta"]["groupAddressStyle"] == "ThreeLevel"
     assert "groupAddressStyle" not in knx_graph.build_graph(rooms_sources(style=""))["meta"]
+
+
+def test_ga_ko_count():
+    """koCount counts distinct KOs linking the GA, flags or not (a KO without flags makes no edge)."""
+    src = sources()
+    src["project"]["communication_objects"]["ko7"] = {"text": "Ohne Flags", "channel": "CH-9", "device_address": "1.1.1",
+                                                      "flags": {}, "group_address_links": ["1/1/3", "1/1/3"]}
+    count = {n["id"]: n["attrs"].get("koCount") for n in knx_graph.build_graph(src)["nodes"] if n["type"] == "ga"}
+    assert count["ga:1/1/3"] == 2  # ko3 (write) + ko7 (no flags, linked twice counts once)
+    assert count["ga:1/1/2"] == 1 and count["ga:1/1/1"] == 2

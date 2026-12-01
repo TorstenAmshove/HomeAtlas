@@ -34,6 +34,7 @@ Rules that matter and are easy to break:
 - **HA area of a bound entity** (ADR-0032): `attrs.area` (name, via `_label`) and `attrs.areaId`, the area of the
   entity itself, else that of its HA device -- as HA resolves it. Only the resolved area per entity bound to a GA is
   stored, never registry rows, devices or the area of an ETS device (`installed_in` stays the only hardware place).
+- **`attrs.koCount` of a GA** = number of distinct KOs linking it, whatever their flags (#276, "GA without a KO").
 - **Positive list of stored fields** (ids, names redacted via `ha_redact`, type, DPT, KO flags,
   role/derived, automation mode/enabled, HA area of a bound entity). Raw configs, `last_triggered`, states, webhook ids,
   tokens and action `data` never enter the graph.
@@ -217,6 +218,7 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
 
     receivers: dict[str, set[str]] = {}
     senders: dict[str, set[str]] = {}
+    linked_kos: dict[str, set[str]] = {}  # GA address -> every KO linking it, flags or not (`attrs.koCount`)
     pure_receivers: set[str] = set()
     pure_senders: set[str] = set()
     devices = _items(project.get("devices"))
@@ -289,6 +291,7 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
         links = [ga_alias.get(str(link), str(link)) for link in ko.get("group_address_links") or []]
         for position, address in enumerate(links):
             g.node(f"ga:{address}", "ga", address, address=address)
+            linked_kos.setdefault(address, set()).add(ko_id)
             if flags.get("transmit") and position == 0:
                 # `transmit` only means "may send". With `write` as well it is either a toggling button
                 # (needs the status) or an input whose T flag is just set (1.0.14 object 46, a window
@@ -303,6 +306,10 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
                 if not flags.get("transmit"):
                     pure_receivers.add(address)
 
+    # A KO without write/transmit flag makes no edge, so "GA without any KO" is only visible here (#276).
+    for node in g.nodes.values():
+        if node["type"] == "ga":
+            node["attrs"]["koCount"] = len(linked_kos.get(node["attrs"].get("address") or "", ()))
     _build_rooms(g, project, devices, ga_alias)
     return ga_alias, receivers, senders, pure_receivers, pure_senders
 
