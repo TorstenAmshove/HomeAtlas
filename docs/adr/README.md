@@ -51,3 +51,4 @@ Menschen und für KI-Agenten, die sonst bewusste Entscheidungen „wegrefaktorie
 | [0029](0029-knx-verknuepfungen-fuer-den-assistenten.md) | KNX-Verknüpfungen für den Assistenten (`explain_links`) und Live-Telegramme | Akzeptiert, ergänzt ADR-0028 |
 | [0030](0030-manuelle-notizen-am-knx-graph.md) | Manuelle Notizen am KNX-Graphen | Akzeptiert, ergänzt ADR-0028 und ADR-0029 |
 | [0031](0031-knx-kapitel-nach-raeumen-und-gruppenpfad.md) | KNX-Kapitel nach Räumen, Gruppenpfad und Adressstil | Akzeptiert, ergänzt ADR-0028 und ADR-0030 |
+| [0032](0032-ha-bereich-als-raumquelle.md) | HA-Bereich der Entität als Raumquelle im KNX-Graphen | Akzeptiert, ergänzt ADR-0028 und ADR-0031 |

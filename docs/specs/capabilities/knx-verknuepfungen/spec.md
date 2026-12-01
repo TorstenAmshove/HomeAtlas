@@ -1,7 +1,7 @@
 # KNX-Verknüpfungen
 
 > Status: abgenommen am 2026-11-29 (Issue #273, Teil 1 von 5: Datengrundlage; Korrekturen #280). Manuelle Notizen und Neu einlesen: #275, Teil A. Doku-Kapitel nach Räumen, Gruppenpfad und Panel
-> (#275, Teil B, abgenommen ohne die Stufe „HA-Bereich“), Auffälligkeiten und Grafik folgen (#276, #277).
+> (#275, Teil B), Stufe „HA-Bereich“ (#292). Auffälligkeiten und Grafik folgen (#276, #277).
 
 ## Zweck
 
@@ -23,8 +23,8 @@ Schnittstelle für die Folge-Issues.
 
 ### Requirement: Graph aus lesenden Quellen
 Das System MUSS beim Scan (nur mit eingeschaltetem Auslesen per Zugangsdaten) mit einem freigegebenen Home-Assistant-Zugang
-den Graphen aus ETS-Projekt, Entitäts-Registry, Automationen, Skripten, Szenen und Dashboards bauen, ohne Obergrenze der
-Automationen. Es DÜRFEN nur die in ADR-0028 genannten lesenden WebSocket-Befehle und REST-GET-Aufrufe verwendet werden. **[Muss]**
+den Graphen aus ETS-Projekt, Entitäts-, Bereichs- und Geräte-Registry, Automationen, Skripten, Szenen und Dashboards bauen, ohne Obergrenze der
+Automationen. Es DÜRFEN nur die in ADR-0028 und ADR-0032 genannten lesenden WebSocket-Befehle und REST-GET-Aufrufe verwendet werden. **[Muss]**
 
 #### Szenario: Gruppenadresse mit voller Kette
 - **WENN** eine Gruppenadresse „Licht Decke schalten“ von einem Taster-KO gesendet, von einem Aktor-KO empfangen und an eine HA-Entität gebunden ist, die Automationen auslösen, prüfen oder schalten
@@ -145,7 +145,7 @@ Quelle: `backend/app/pipeline.py::read_knx_graph`, Test: `backend/tests/test_pip
 
 ### Requirement: Nur Positivliste speichern
 Das System MUSS im Graphen nur IDs, geschwärzte Namen, Typ, DPT, KO-Flags, Rolle/`derived`, Automations-`mode` und `enabled`
-ablegen; Roh-Konfigurationen, `last_triggered`, Zustände, Webhook-IDs, Tokens und Aktionsdaten nicht. `enabled` gibt es nur
+(dazu Gruppenpfad und Adressstil nach ADR-0031, HA-Bereich gebundener Entitäten nach ADR-0032) ablegen; Roh-Konfigurationen, `last_triggered`, Zustände, Webhook-IDs, Tokens und Aktionsdaten nicht. `enabled` gibt es nur
 bei Automationen: Bei Skripten heißt der Zustand „läuft/läuft nicht“, bei Szenen ist er die letzte Aktivierung. Beides
 würde den Inhalts-Hash ändern. **[Muss]**
 
@@ -193,15 +193,41 @@ Test: `backend/tests/test_knx_api.py::test_refresh_admin_only`, `::test_refresh_
 Das System MUSS den Raum einer Gruppenadresse in dieser Reihenfolge bestimmen, die erste eindeutige Quelle gewinnt:
 (1) ETS-Funktion → Raum, nur wenn der Raum `attrs.kind == "room"` hat (Verteiler, Geschoss, Gebäude zählen nicht; widersprüchliche
 Räume werden nicht geraten); (2) Präfix `NNN_` des GA-Namens ↔ ETS-Raum `NNN - Name` mit derselben Nummer (2 bis 3 Ziffern,
-exakter Textvergleich; doppelte Nummer wird nicht geraten; `1xx_`, `xxx_`, `102-103_`, `101a_` passen nicht); (3) HA-Bereich: **noch nicht
-umgesetzt** (eigenes Teil-Issue, eigenes ADR); (4) Mittelgruppe, nur bei `groupPath` mit genau zwei Ebenen und
-`meta.groupAddressStyle == "ThreeLevel"`, sonst „Zentral“. Der Einbauort (`installed_in`) bestimmt **nie** den Raum. **[Muss]** ([ADR-0031](../../../adr/0031-knx-kapitel-nach-raeumen-und-gruppenpfad.md))
+exakter Textvergleich; doppelte Nummer wird nicht geraten; `1xx_`, `xxx_`, `102-103_`, `101a_` passen nicht); (3) HA-Bereich der an die GA
+gebundenen Entitäten (siehe „HA-Bereich der Entität“); (4) Mittelgruppe, nur bei `groupPath` mit genau zwei Ebenen und
+`meta.groupAddressStyle == "ThreeLevel"`, sonst „Zentral“. Der Einbauort (`installed_in`) bestimmt **nie** den Raum. **[Muss]** ([ADR-0031](../../../adr/0031-knx-kapitel-nach-raeumen-und-gruppenpfad.md), [ADR-0032](../../../adr/0032-ha-bereich-als-raumquelle.md))
 
 Test: `backend/tests/test_knx_rooms.py`
 
 #### Szenario: Aktor im Verteiler
 - WENN der Aktor einer Lampe im Verteiler „Schaltschrank“ sitzt und die GA `102_Licht_Decke_Schalten` heißt
 - DANN liegt die Lampe im Raum „102 - Wohnzimmer“, nie im Schaltschrank
+
+### Requirement: HA-Bereich der Entität
+Das System MUSS beim Einlesen `config/area_registry/list` und `config/device_registry/list` lesen und an jeder an eine GA
+gebundenen HA-Entität nur den aufgelösten Bereich speichern (`attrs.area`, geschwärzt, und `attrs.areaId`): den Bereich der
+Entität, sonst den ihres HA-Geräts. Registry-Zeilen, Geräte und Bereiche an ETS-Geräten werden nicht gespeichert. Für den Raum
+einer GA zählen nur Entitäten mit Bereich; verschiedene Bereiche sind ein Widerspruch, dann gilt die nächste Quelle. Ein
+Bereich, dessen Name genau einem ETS-Raum ohne Nummer gleicht (exakt, ohne Groß-/Kleinschreibung), steht in dessen Abschnitt;
+sonst steht er als eigener Abschnitt „<Bereich> (HA)“ im Kapitel `knx-zentral-und-uebergreifend`. Die Quelle heißt im Kapitel
+„Bereich der Entität in Home Assistant“. Ein Lesefehler bei Bereichen oder Geräten ist eine Scan-Warnung, der übrige Graph
+wird gelesen; fehlt der Bereich oder stammt der Graph aus einer älteren Version ohne Bereiche, gilt die nächste Quelle.
+**[Muss]** ([ADR-0032](../../../adr/0032-ha-bereich-als-raumquelle.md))
+
+Test: `backend/tests/test_knx_rooms.py::test_area_beats_middle_group_and_is_named_as_source`, `::test_function_and_prefix_beat_area`, `::test_conflicting_areas_fall_back_to_the_middle_group`, `::test_missing_area_falls_back_to_the_next_source`, `::test_graph_from_before_areas_falls_back_to_the_next_source`, `::test_actuator_in_distribution_never_sets_room_via_ha_area`, `backend/tests/test_probe_auth_knx_sources.py::test_area_read_failure_is_a_warning_and_the_rest_is_read`, `backend/tests/test_probe_auth_ha_ws.py::test_write_types_rejected`, `backend/tests/test_docs_knx.py::test_ha_area_without_ets_room_is_its_own_section_in_the_central_chapter`
+
+Geprüft am 2026-12-01 an der Live-Instanz (nur Feldnamen und Anzahlen): 36 Bereiche, 192 Geräte; von 284 gebundenen
+KNX-Entitäten 267 mit Bereich direkt, 17 ohne, keine an einem HA-Gerät; von 77 GAs ohne Raum aus ETS-Funktion oder Präfix
+bekommen 17 einen Bereich (eine davon steht über den Namen im Raum „102 - Wohnzimmer“, die übrigen in „<Bereich> (HA)“),
+60 die Mittelgruppe; keine GA hat widersprüchliche Bereiche. Geprüft mit `backend/scripts/knx_probe_dump.py` (Abschnitt „HA-Bereiche“).
+
+#### Szenario: Bereich ohne ETS-Raum
+- WENN eine GA weder ETS-Funktion noch Raumnummer im Namen hat und ihre Entität in HA im Bereich „Zentral EG“ liegt
+- DANN steht die Entität im Abschnitt „Zentral EG (HA)“, Quelle „Bereich der Entität in Home Assistant“
+
+#### Szenario: Aktor als HA-Gerät im Schaltschrank
+- WENN das HA-Gerät eines Aktors im Bereich „Schaltschrank“ liegt und die Licht-Entität zu keinem HA-Gerät gehört
+- DANN bestimmt der Schaltschrank nicht den Raum des Lichts
 
 ### Requirement: Gruppenpfad und Adressstil im Graphen
 Das System MUSS an GA-Knoten `attrs.groupPath` (Namen der Gruppenbereiche von oben nach unten) und in `meta.groupAddressStyle` den
@@ -217,7 +243,7 @@ auch bei `use_llm`) erzeugen:
   manuelle Notizen“;
 - je ETS-Geschoss mit Inhalt ein Kapitel `knx-<geschoss>` („KNX: <Geschossname>“); das Geschoss eines Raums kommt aus der
   ETS-Gebäudestruktur (Raum liegt in Geschoss), nie aus dem Namen;
-- `knx-zentral-und-uebergreifend` für Mittelgruppen, „Zentral“ und Räume ohne Geschoss (eine Mittelgruppe „EG“ wird
+- `knx-zentral-und-uebergreifend` für Mittelgruppen, „Zentral“, HA-Bereiche ohne eindeutigen ETS-Raum und Räume ohne Geschoss (eine Mittelgruppe „EG“ wird
   nicht über den Namen einem Geschoss zugeordnet).
 
 In einem Geschoss-Kapitel: Räume nach Nummer, dann nach Name, „Zentral“ zuletzt. Je Raum steht die Wirkort-Quelle einmal

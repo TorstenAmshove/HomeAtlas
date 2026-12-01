@@ -5,6 +5,8 @@ per device channel, blueprint substitution.
 Usage (from backend/): HOMEATLAS_DB_PATH=... HOMEATLAS_KEY_PATH=... python scripts/knx_probe_dump.py
 In the container (the image has no scripts/): `docker cp` it to /app/scripts/ and run it with `-w /app`.
 `--find <text>` additionally prints the channel-view chain around matching GAs/entities.
+The section "HA-Bereiche" (#292, ADR-0032) gives only counts: bound entities with an area of their own / via the HA
+device / none, and the room source of every GA.
 `--telegrams <GA>` runs one example `knx/query_telegrams` (last 5 on that GA, values redacted) for the live
 acceptance of #274 (ADR-0029); nothing is stored.
 Prints only ids, names, flags and placeholder texts -- no tokens, no raw configurations."""
@@ -15,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app import db, knx_graph, probe_auth  # noqa: E402
+from app import db, knx_graph, knx_rooms, probe_auth  # noqa: E402
 
 
 async def main(find: str = "", telegrams: str = "") -> int:
@@ -78,6 +80,22 @@ async def main(find: str = "", telegrams: str = "") -> int:
     print(f"GA/Entität-Paare mit 'switch' UND 'state' zugleich: {sum(1 for n in pairs.values() if n > 1)}")
     print("Automationen/Skripte -> Entität:", {t: edges[t] for t in ("trigger", "condition", "action", "calls", "input")})
     print("Szenen/Gruppen/Dashboards:", {t: edges[t] for t in ("operates", "shows")})
+    print("\n== HA-Bereiche (#292) ==")
+    areas, device_areas = src.get("areas"), src.get("deviceAreas") or {}
+    if areas is None:
+        print("Bereiche nicht gelesen (siehe Warnungen)")
+    else:
+        bound = {e["dst"] for e in binds}
+        rows = {r.get("entity_id"): r for r in src["entityRegistry"] if isinstance(r, dict)}
+        via = Counter()
+        for node in graph["nodes"]:
+            if node["id"] in bound and node["type"] == "ha_entity":
+                row = rows.get(node["attrs"].get("entityId")) or {}
+                via["direkt" if row.get("area_id") in areas else
+                    "über Gerät" if device_areas.get(row.get("device_id")) else "ohne"] += 1
+        print(f"Bereiche: {len(areas)}, Geräte mit Bereich: {len(device_areas)}, gebundene Entitäten: {dict(via)}")
+        finder = knx_rooms.RoomFinder(graph)
+        print("Raumquelle je GA:", dict(Counter(finder.of(n)["source"] for n in graph["nodes"] if n["type"] == "ga")))
     per_device = Counter(n["id"].split("/", 1)[0] for n in graph["nodes"] if n["type"] == "channel")
     print("Kanalknoten je Gerät (die 5 größten):", per_device.most_common(5))
     if find:

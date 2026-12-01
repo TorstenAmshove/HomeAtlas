@@ -31,8 +31,11 @@ Rules that matter and are easy to break:
   on a DALI gateway); `{{ChNo}}` only when the KO text, used as a template, matches the channel
   name xknxproject resolved -- never from the `CH-<n>` of the channel id (see `_resolve_ex`).
   Otherwise `?` plus "(KO <n>)", the raw text kept in `rawText`. Not an error.
+- **HA area of a bound entity** (ADR-0032): `attrs.area` (name, via `_label`) and `attrs.areaId`, the area of the
+  entity itself, else that of its HA device -- as HA resolves it. Only the resolved area per entity bound to a GA is
+  stored, never registry rows, devices or the area of an ETS device (`installed_in` stays the only hardware place).
 - **Positive list of stored fields** (ids, names redacted via `ha_redact`, type, DPT, KO flags,
-  role/derived, automation mode/enabled). Raw configs, `last_triggered`, states, webhook ids,
+  role/derived, automation mode/enabled, HA area of a bound entity). Raw configs, `last_triggered`, states, webhook ids,
   tokens and action `data` never enter the graph.
 - Empty ETS locations/functions are the normal case and must not break anything.
 """
@@ -375,6 +378,8 @@ def _build_entities(g: _Graph, sources: dict, receivers: dict, senders: dict, ga
     for row in registry:
         if row.get("device_id") and row.get("entity_id"):
             by_device.setdefault(str(row["device_id"]), []).append(row["entity_id"])
+    area_names = sources.get("areas") if isinstance(sources.get("areas"), dict) else {}
+    device_areas = sources.get("deviceAreas") if isinstance(sources.get("deviceAreas"), dict) else {}
 
     ui_roles: dict[str, dict[str, set[str]]] = {}
     for entity_id, config in (sources.get("entityConfigs") or {}).items():
@@ -389,6 +394,13 @@ def _build_entities(g: _Graph, sources: dict, receivers: dict, senders: dict, ga
             continue
         entity_id = row["entity_id"]
         node_id = _entity_node(g, entity_id, names)
+        # the entity's own area wins, else its HA device's (how HA resolves it); an unknown id counts as none
+        area_id = row.get("area_id")
+        if not (isinstance(area_id, str) and area_id in area_names):
+            device_id = row.get("device_id")
+            area_id = device_areas.get(device_id) if isinstance(device_id, str) else None
+        if isinstance(area_id, str) and isinstance(area_names.get(area_id), str) and _label(area_names[area_id]):
+            g.nodes[node_id]["attrs"].update(area=_label(area_names[area_id]), areaId=_label(area_id))
         known = ui_roles.get(entity_id, {}).get(address)
         if known:
             for role in sorted(known):

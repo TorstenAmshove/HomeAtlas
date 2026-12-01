@@ -812,6 +812,9 @@ _HA_WS_ALLOWED_TYPES = frozenset({
     "knx/get_knx_project", "knx/get_base_data", "knx/get_entities_by_group", "knx/get_entity_config",
     "knx/query_telegrams", "config/entity_registry/list", "lovelace/dashboards/list", "lovelace/config",
     "blueprint/substitute",
+    # ADR-0032: HA area of an entity (room source 3). Read-only lists; only the resolved area name per
+    # bound entity reaches the graph, never the registry rows.
+    "config/area_registry/list", "config/device_registry/list",
 })
 _HA_WS_TIMEOUT = 10.0
 _HA_WS_MAX_SIZE = 4 * 1024 * 1024
@@ -1102,10 +1105,11 @@ async def ha_read_knx_sources(url: str, account: dict) -> dict:
     first = await _ha_ws_calls(url, account, [
         ("knx/get_base_data", {}), ("knx/get_knx_project", {}), ("knx/get_entities_by_group", {}),
         ("config/entity_registry/list", {}), ("lovelace/dashboards/list", {}),
+        ("config/area_registry/list", {}), ("config/device_registry/list", {}),
     ], **ws_kwargs)
     if not first["ok"]:
         return fail(first["error"])
-    base, project_raw, by_group, registry, dashboards = first["results"]
+    base, project_raw, by_group, registry, dashboards, area_rows, device_rows = first["results"]
     if not base["ok"]:
         return quiet if base.get("code") == "unknown_command" else fail(base["error"])
     if not project_raw["ok"]:
@@ -1115,9 +1119,12 @@ async def ha_read_knx_sources(url: str, account: dict) -> dict:
         return quiet
     if not registry["ok"]:
         return fail(registry["error"])
-    for label, result in (("Gruppenadressen → Entitäten", by_group), ("Dashboards", dashboards)):
+    for label, result in (("Gruppenadressen → Entitäten", by_group), ("Dashboards", dashboards),
+                          ("Home-Assistant-Bereiche", area_rows),
+                          ("Home-Assistant-Geräte (Bereich über das Gerät)", device_rows)):
         if not result["ok"]:
             warnings.append(f"KNX-Verknüpfungen: {label} nicht lesbar ({result['error']})")
+    areas, device_areas = _ha_areas(area_rows, device_rows)
 
     rest = await _knx_rest_configs(url, token, base_url)
     if not rest["ok"]:
@@ -1193,8 +1200,24 @@ async def ha_read_knx_sources(url: str, account: dict) -> dict:
         "entityRegistry": registry_rows, "entityConfigs": entity_configs,
         "dashboards": dashboard_configs, "names": names, "members": members,
         "automations": rest["items"]["automation"], "scripts": rest["items"]["script"],
-        "scenes": rest["items"]["scene"],
+        "scenes": rest["items"]["scene"], "areas": areas, "deviceAreas": device_areas,
     }}
+
+
+def _ha_areas(area_rows: dict, device_rows: dict) -> tuple[dict[str, str] | None, dict[str, str]]:
+    """Area and device registry results -> ({area_id: name} | None, {device_id: area_id}) (ADR-0032).
+
+    Only these two mappings leave here, never the registry rows. `None` means the areas could not be read (the graph
+    then holds no area at all, room source 3 is skipped); a failed device registry only loses the area via the device.
+    """
+    if not area_rows["ok"] or not isinstance(area_rows.get("data"), list):
+        return None, {}
+    areas = {row["area_id"]: row["name"] for row in area_rows["data"] if isinstance(row, dict)
+             and isinstance(row.get("area_id"), str) and row["area_id"] and isinstance(row.get("name"), str)}
+    devices = device_rows.get("data") if device_rows["ok"] and isinstance(device_rows.get("data"), list) else []
+    device_areas = {row["id"]: row["area_id"] for row in devices if isinstance(row, dict)
+                    and isinstance(row.get("id"), str) and row.get("area_id") in areas}
+    return areas, device_areas
 
 
 def _xml_text(root: ElementTree.Element, tag: str) -> str:

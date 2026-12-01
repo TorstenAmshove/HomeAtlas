@@ -262,7 +262,7 @@ Mensch in der App.
 
 **Home Assistant live lesen.** Der Assistent kann Zustände, Verlauf, Logbuch und Fehlerlog von
 Home Assistant live abfragen, dazu Automations-Traces (Auslöser und Ablauf; per WebSocket, nur die
-Befehle `trace/list`, `trace/get` und als Rückfall für das Fehlerlog `system_log/list`; der Scan liest zusätzlich für den KNX-Verknüpfungsgraphen die lesenden Befehle `knx/get_knx_project`, `knx/get_base_data`, `knx/get_entities_by_group`, `knx/get_entity_config`, `knx/query_telegrams`, `config/entity_registry/list`, `lovelace/dashboards/list`, `lovelace/config` und `blueprint/substitute`, ADR-0028). Sonst nur lesende GET-Aufrufe, höchstens 7 Tage und eine
+Befehle `trace/list`, `trace/get` und als Rückfall für das Fehlerlog `system_log/list`; der Scan liest zusätzlich für den KNX-Verknüpfungsgraphen die lesenden Befehle `knx/get_knx_project`, `knx/get_base_data`, `knx/get_entities_by_group`, `knx/get_entity_config`, `knx/query_telegrams`, `config/entity_registry/list`, `lovelace/dashboards/list`, `lovelace/config` und `blueprint/substitute`, ADR-0028, sowie `config/area_registry/list` und `config/device_registry/list` für den HA-Bereich als Raumquelle, ADR-0032). Sonst nur lesende GET-Aufrufe, höchstens 7 Tage und eine
 feste Zahl an Einträgen. Texte werden vor der Ausgabe von Tokens, Passwörtern und Zugangs-URLs bereinigt; das
 Zugriffstoken bleibt auf dem Server. Der Home-Assistant-Zugang braucht den Haken „Zum Auslesen
 verwenden“ (gilt auch für `list_switches` und `set_switch`; ohne Haken meldet der Assistent das und fasst den
@@ -274,7 +274,7 @@ und ändert keine Graph-Version. Mitglieder, der Assistent und MCP-Clients lesen
 geschwärzt, nur Admins sehen das Original (der Assistent kennzeichnet sie als „manuelle Notiz“,
 eine Einordnungshilfe und **kein sicherer Schutz vor Prompt-Injection**). Bitte keine Passwörter
 eintragen; die Schwärzung kennt nur bekannte Muster. „Verknüpfungen neu einlesen“ (`POST /api/knx/refresh`, nur Admin)
-baut den Graphen direkt nach einem ETS-Upload ohne Netzwerk-Scan neu (ADR-0030). In der Doku (Kapitel „KNX & Verknüpfungen“ als Übersicht, dazu je ETS-Geschoss ein Kapitel nach Räumen) pflegen Admins die Notizen im Panel „Manuelle Notizen zu Logikbausteinen“ und lesen mit „Verknüpfungen neu einlesen“ (dauert etwa eine halbe Minute) ein; die Kapitel entstehen aus dem Graphen und den Notizen ohne KI. Der Raum ist der Ort der Wirkung (GA-Präfix ↔ ETS-Raumnummer, sonst Mittelgruppe bzw. „Zentral“), nie der Ort des Aktors (ADR-0031). Notizen im Chat und im Kapitel stehen als „Manuelle Notiz“.
+baut den Graphen direkt nach einem ETS-Upload ohne Netzwerk-Scan neu (ADR-0030). In der Doku (Kapitel „KNX & Verknüpfungen“ als Übersicht, dazu je ETS-Geschoss ein Kapitel nach Räumen) pflegen Admins die Notizen im Panel „Manuelle Notizen zu Logikbausteinen“ und lesen mit „Verknüpfungen neu einlesen“ (dauert etwa eine halbe Minute) ein; die Kapitel entstehen aus dem Graphen und den Notizen ohne KI. Der Raum ist der Ort der Wirkung (ETS-Funktion, GA-Präfix ↔ ETS-Raumnummer, dann der Bereich der Entität in Home Assistant, sonst Mittelgruppe bzw. „Zentral“), nie der Ort des Aktors (ADR-0031, ADR-0032). Notizen im Chat und im Kapitel stehen als „Manuelle Notiz“.
 
 **UniFi live lesen.** Der Assistent kann Live-Werte vom UniFi-Controller abfragen: eines verbundenen
 Clients (Signal, Retries, Roaming, Access Point; `get_unifi_client`), eines UniFi-Geräts (Last, Uplink,
