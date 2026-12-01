@@ -34,6 +34,7 @@ export default function KnxFindingsPage() {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState("");
+  const [withdrawing, setWithdrawing] = useState<string | null>(null);
   // Only the newest request may set the list: a slower answer for a filter the user already left
   // must not overwrite the one that matches the current filter.
   const requestSeq = useRef(0);
@@ -62,8 +63,11 @@ export default function KnxFindingsPage() {
   }
 
   async function withdraw(item: KnxFinding) {
+    if (withdrawing) return; // a double click would send a second DELETE that answers 404
+    setWithdrawing(item.key);
     try { await api.unackKnxFinding(item.key); load(); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setWithdrawing(null); }
   }
 
   if (data === null && !error) {
@@ -137,7 +141,9 @@ export default function KnxFindingsPage() {
                   )}
                   {isAdmin && item.state === "acknowledged" && (
                     <button type="button" className="secondary geraete-btn" aria-label={`Quittierung aufheben: ${item.title}`}
-                            onClick={() => void withdraw(item)}>Aufheben</button>
+                            disabled={withdrawing !== null} onClick={() => void withdraw(item)}>
+                      {withdrawing === item.key ? "Bitte warten …" : "Aufheben"}
+                    </button>
                   )}
                 </li>
               ))}

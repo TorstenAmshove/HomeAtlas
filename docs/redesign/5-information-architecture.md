@@ -11,7 +11,7 @@ in die Top-Bar.
 | Bereich | Tabs in der Top-Bar | Routen | Wer sieht es |
 |---|---|---|---|
 | **Start** | – | `/` | alle |
-| **Geräte** | Liste · Netzplan · Netze & WLAN | `/geraete`, `/geraete/:id`, `/plan`, `/netze` | alle |
+| **Geräte** | Liste · Netzplan · Netze & WLAN · KNX | `/geraete`, `/geraete/:id`, `/plan`, `/netze`, `/knx` | alle |
 | **Hilfe** | Assistent · Dokumentation | `/assistent` (Einstieg), `/dokumentation`, `/dokumentation/:slug` | alle |
 | **Zugänge** | – | `/zugaenge`, `/zugaenge/neu`, `/zugaenge/:id` | nur Admin |
 | **Mehr** | Scan · Benutzer · Protokoll · Einstellungen | `/scan`, `/benutzer`, `/protokoll`, `/einstellungen` | Admin alle Tabs, Mitglied nur Einstellungen |
@@ -94,7 +94,7 @@ Ein Bereich pro PR, jeweils hinter dem Schalter:
 |---|---|---|
 | 1 | Shell | Schalter, Tokens, Sidebar/Top-Bar/Handy-Leiste aus `config.ts`, ⌘K, Skeleton-Baustein, Prüfdialog + Undo-Toast als Bausteine |
 | 2 | Start | Übersicht |
-| 3 | Geräte | Liste, Netzplan, Netze & WLAN |
+| 3 | Geräte | Liste, Netzplan, Netze & WLAN, KNX |
 | 4 | Gerät | Detailseite (eigener PR, 1185 Zeilen) |
 | 5 | Hilfe | Assistent, Dokumentation |
 | 6 | Zugänge + Mehr | Zugänge, Scan, Benutzer, Protokoll, Einstellungen |

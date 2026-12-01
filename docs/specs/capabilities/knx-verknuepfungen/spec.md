@@ -230,6 +230,14 @@ Quelle: `frontend/src/pages/geraete/KnxFindingsPage.tsx`
 - WENN ein Mitglied `/knx` öffnet
 - DANN sieht es die Liste ohne Schaltflächen zum Quittieren
 
+#### Szenario: Admin quittiert ohne Begründung
+- WENN ein Admin im Quittier-Dialog ohne Begründung bestätigt oder der Server die Quittierung ablehnt
+- DANN bleibt der Dialog samt getippter Begründung offen und zeigt den Fehler
+
+#### Szenario: Noch kein Graph
+- WENN noch kein Scan einen Verknüpfungsgraphen gespeichert hat
+- DANN zeigt `/knx` den Leerzustand „Noch kein Verknüpfungsgraph“
+
 ### Requirement: Raum bestimmen (Wirkort)
 Das System MUSS den Raum einer Gruppenadresse in dieser Reihenfolge bestimmen, die erste eindeutige Quelle gewinnt:
 (1) ETS-Funktion → Raum, nur wenn der Raum `attrs.kind == "room"` hat (Verteiler, Geschoss, Gebäude zählen nicht; widersprüchliche

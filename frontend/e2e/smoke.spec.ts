@@ -219,7 +219,7 @@ test("login, MFA enrollment, setup and main routes render without errors", async
   });
 
   await test.step("further routes", async () => {
-    for (const path of ["/geraete", "/plan", "/netze", "/einstellungen"]) {
+    for (const path of ["/geraete", "/plan", "/netze", "/knx", "/einstellungen"]) {
       await page.goto(path);
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       await expect(page.locator(".app-shell")).toBeVisible();
