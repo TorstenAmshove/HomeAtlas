@@ -394,6 +394,18 @@ export const DUPLICATE_REASON_LABEL: Record<DuplicateReason, string> = {
   selfName: "gleicher selbstgemeldeter Name",
 };
 
+export interface KnxGraphNode {
+  id: string;
+  type: string;
+  label: string;
+  attrs: Record<string, unknown>;
+}
+export interface KnxGraphEdge { src: string; dst: string; type: string; attrs: Record<string, unknown> }
+export interface KnxGraph { available: boolean; nodes: KnxGraphNode[]; edges: KnxGraphEdge[] }
+/** `note` is the stored text for an admin (redacted for everyone else); `orphaned` = node not in the newest graph. */
+export type KnxNotes = Record<string, { note: string; orphaned: boolean }>;
+export interface KnxRefreshResult { changed: boolean; available: boolean; warnings: string[] }
+
 export const api = {
   version: () => get<{ version: string }>("/version"),
   health: () => get<{ status: string; setupCompleted: boolean }>("/health"),
@@ -488,6 +500,10 @@ export const api = {
   listAccountAssignments: (id: string) => get<{ assignments: AccountAssignment[] }>(`/accounts/${id}/assignments`),
   setAccountAssignments: (id: string, assignments: { targetType: string; targetValue: string }[]) =>
     put<{ assignments: AccountAssignment[] }>(`/accounts/${id}/assignments`, assignments),
+  getKnxGraph: () => get<KnxGraph>("/knx/graph?detail=channel"),
+  getKnxNotes: () => get<KnxNotes>("/knx/notes"),
+  setKnxNote: (nodeId: string, note: string) => put<{ nodeId: string; note: string }>("/knx/notes", { nodeId, note }),
+  refreshKnx: () => post<KnxRefreshResult>("/knx/refresh"),
   listDocs: () => get<{ pages: Omit<DocPage, "bodyMd">[] }>("/docs"),
   getDoc: (slug: string) => get<{ page: DocPage }>(`/docs/${slug}`),
   saveDoc: (slug: string, bodyMd: string) => put<{ page: DocPage }>(`/docs/${slug}`, { bodyMd }),

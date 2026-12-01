@@ -3219,7 +3219,7 @@
     },
     "/api/knx/refresh": {
       "post": {
-        "description": "Rebuilds the graph now (after an ETS upload), without a network scan. A new version only on changed\ncontent. 200 with `available: false` / `warnings` when Home Assistant is not reachable or has no project.",
+        "description": "Rebuilds the graph now (after an ETS upload), without a network scan. A new graph version only on changed\ncontent (`changed`). As soon as a stored graph exists the chapter \"KNX & Verknüpfungen\" is rewritten, also when\nnothing changed or Home Assistant is not reachable: a manual note is not part of the graph hash, this is how it\nreaches the chapter. No LLM; a new documentation version only if the text differs. 200 with `available: false` /\n`warnings` when Home Assistant is not reachable or has no project.",
         "operationId": "refresh_knx_api_knx_refresh_post",
         "parameters": [
           {

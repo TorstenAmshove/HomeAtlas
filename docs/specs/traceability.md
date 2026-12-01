@@ -163,7 +163,7 @@ Lücken: **0**
 | `DocsPage` | [dokumentation](capabilities/dokumentation/spec.md) |
 | `SettingsPage` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [auth-und-rollen](capabilities/auth-und-rollen/spec.md), [diagnose](capabilities/diagnose/spec.md), [discovery-und-scan](capabilities/discovery-und-scan/spec.md), [einstellungen-und-llm-provider](capabilities/einstellungen-und-llm-provider/spec.md), [firewall](capabilities/firewall/spec.md), [monitoring](capabilities/monitoring/spec.md), [netzwerkressourcen-vlans](capabilities/netzwerkressourcen-vlans/spec.md) |
 
-## ADRs in der Constitution (30)
+## ADRs in der Constitution (31)
 
 Quelle links sind die Dateien in `docs/adr/`, rechts die Regeln in [constitution.md](constitution.md),
 die auf das ADR verlinken.
@@ -200,3 +200,4 @@ die auf das ADR verlinken.
 | [ADR-0028](../adr/0028-lesende-ha-knx-zugriffe-und-verknuepfungsgraph.md) | Akzeptiert, ergänzt ADR-0025 | L2 |  |
 | [ADR-0029](../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md) | Akzeptiert, ergänzt ADR-0028 | L2, L3, K1 |  |
 | [ADR-0030](../adr/0030-manuelle-notizen-am-knx-graph.md) | Akzeptiert, ergänzt ADR-0028 und ADR-0029 | K10 |  |
+| [ADR-0031](../adr/0031-knx-kapitel-nach-raeumen-und-gruppenpfad.md) | Akzeptiert, ergänzt ADR-0028 und ADR-0030 | K11 |  |

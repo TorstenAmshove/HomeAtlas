@@ -156,6 +156,44 @@ class _Graph:
 
 # --- ETS side -----------------------------------------------------------------------------------
 
+_RANGE_DEPTH_MAX = 8
+
+
+def _group_paths(ranges: object, gas: object) -> dict[str, list[str]]:
+    """GA address -> names of its group ranges from the top down (`["Licht", "EG"]`), ADR-0031.
+
+    The GAs are taken from each range's `group_addresses` list, never from the key or the address. Only the
+    names go in (through `_label`), not `comment`, `address_start`, `address_end`. A GA that is listed in two
+    ranges, a range without a name or anything that is not a dict is left out: no attribute, no error."""
+    alias: dict[str, str] = {}
+    for key, ga in _items(gas):
+        address = str(ga.get("address") or key)
+        alias[key] = alias[address] = address
+        if ga.get("identifier"):
+            alias[str(ga["identifier"])] = address
+    found: dict[str, list[list[str]]] = {}
+
+    def walk(level: object, path: list[str], depth: int) -> None:
+        if not isinstance(level, dict) or depth > _RANGE_DEPTH_MAX:
+            return
+        for entry in level.values():
+            if not isinstance(entry, dict):
+                continue
+            name = _label(entry.get("name"))
+            if not name:
+                continue
+            here = [*path, name]
+            members = entry.get("group_addresses")
+            for ref in members if isinstance(members, list) else []:
+                address = alias.get(str(ref))
+                if address:
+                    found.setdefault(address, []).append(here)
+            walk(entry.get("group_ranges"), here, depth + 1)
+
+    walk(ranges, [], 1)
+    return {address: paths[0] for address, paths in found.items() if len(paths) == 1}
+
+
 def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[str]], dict[str, set[str]],
                                                   set[str], set[str]]:
     """Returns (GA identifier/address -> address, GAs with a KNX receiver, GAs with a KNX sender,
@@ -163,6 +201,7 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
     flag (a status/sensor output)). A toggle button (write + transmit) is in neither of the last two."""
     gas = project.get("group_addresses") if isinstance(project.get("group_addresses"), (dict, list)) else {}
     ga_alias: dict[str, str] = {}
+    group_paths = _group_paths(project.get("group_ranges"), gas)
     for key, ga in _items(gas):
         address = str(ga.get("address") or key)
         ga_alias[key] = ga_alias[address] = address
@@ -170,7 +209,8 @@ def _build_ets(g: _Graph, project: dict) -> tuple[dict[str, str], dict[str, set[
             ga_alias[str(ga["identifier"])] = address
         dpt = ga.get("dpt") if isinstance(ga.get("dpt"), dict) else {}
         g.node(f"ga:{address}", "ga", ga.get("name") or address, address=address,
-               dpt=f"{dpt['main']}.{dpt.get('sub') or 0:03d}" if isinstance(dpt.get("main"), int) else "")
+               dpt=f"{dpt['main']}.{dpt.get('sub') or 0:03d}" if isinstance(dpt.get("main"), int) else "",
+               groupPath=group_paths.get(address))
 
     receivers: dict[str, set[str]] = {}
     senders: dict[str, set[str]] = {}
@@ -513,6 +553,9 @@ def build_graph(sources: dict) -> dict:
     project_info = project.get("info") if isinstance(project.get("info"), dict) else {}
     meta = {"projectLastModified": str(info.get("last_modified") or project_info.get("last_modified") or ""),
             "xknxprojectVersion": str(base.get("xknxproject_version") or project_info.get("xknxproject_version") or "")}
+    style = str(info.get("group_address_style") or project_info.get("group_address_style") or "")
+    if style:
+        meta["groupAddressStyle"] = _label(style)
     ga_alias, receivers, senders, pure_receivers, pure_senders = _build_ets(g, project)
     views = _build_entities(g, sources, receivers, senders, ga_alias, pure_receivers, pure_senders)
     _build_automations(g, sources, views)

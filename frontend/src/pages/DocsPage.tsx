@@ -4,6 +4,7 @@ import { api, type DocPage, type DocVersion } from "../lib/api";
 import { useAuth } from "../App";
 import Markdown from "../components/Markdown";
 import ConfirmDialog from "../components/ConfirmDialog";
+import KnxNotesPanel from "../components/KnxNotesPanel";
 import OverflowMenu from "../components/OverflowMenu";
 import { Skeleton, SkeletonText } from "../components/Skeleton";
 import { draftKeys, readDraft, writeDraft } from "../lib/drafts";
@@ -474,6 +475,10 @@ export default function DocsPage() {
             </p>
           )}
         </section>
+      )}
+
+      {!preview && !editing && isAdmin && slug === "knx-verknuepfungen" && (
+        <KnxNotesPanel onRefreshed={async () => { setPage((await api.getDoc("knx-verknuepfungen")).page); }} />
       )}
 
       {preview ? (

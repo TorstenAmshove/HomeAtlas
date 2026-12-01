@@ -1,7 +1,7 @@
 # KNX-Verknüpfungen
 
-> Status: abgenommen am 2026-11-29 (Issue #273, Teil 1 von 5: Datengrundlage; Korrekturen #280). Manuelle Notizen und Neu einlesen: #275, Teil A. Doku-Kapitel nach Räumen
-> (#275, Teil B), Auffälligkeiten und Grafik folgen (#276, #277).
+> Status: abgenommen am 2026-11-29 (Issue #273, Teil 1 von 5: Datengrundlage; Korrekturen #280). Manuelle Notizen und Neu einlesen: #275, Teil A. Doku-Kapitel nach Räumen, Gruppenpfad und Panel
+> (#275, Teil B, abgenommen ohne die Stufe „HA-Bereich“), Auffälligkeiten und Grafik folgen (#276, #277).
 
 ## Zweck
 
@@ -182,7 +182,57 @@ nach einem ETS-Upload; eine neue Version entsteht nur bei geändertem Inhalt. Di
 409. Die Einstellung `scanUseCredentials` gilt hier bewusst nicht (ausdrückliche Admin-Aktion), es werden aber nur freigegebene
 Home-Assistant-Konten (`allowProbe`) auf dem lesenden Pfad des Scans benutzt. **[Muss]**
 
-Test: `backend/tests/test_knx_api.py::test_refresh_admin_only`, `::test_refresh_conflict_while_scan_running_409`
+Sobald ein gespeicherter Graph existiert, erzeugt das Neu einlesen das Kapitel `knx-verknuepfungen` immer neu (auch bei
+`changed: false` oder nicht erreichbarem HA; ohne LLM), weil Notizen nicht zum Hash gehören; eine Doku-Version entsteht nur
+bei geändertem Text. `changed` heißt weiter nur „neue Graph-Version“. 409 auch während der Generierung. `PUT /api/knx/notes`
+erzeugt das Kapitel nicht. **[Muss]**
+
+Test: `backend/tests/test_knx_api.py::test_refresh_admin_only`, `::test_refresh_conflict_while_scan_running_409`, `::test_refresh_conflict_while_generating_409`, `::test_saved_note_appears_in_chapter_after_refresh_with_unchanged_graph`, `::test_refresh_without_changes_creates_no_doc_version`
+
+### Requirement: Raum bestimmen (Wirkort)
+Das System MUSS den Raum einer Gruppenadresse in dieser Reihenfolge bestimmen, die erste eindeutige Quelle gewinnt:
+(1) ETS-Funktion → Raum, nur wenn der Raum `attrs.kind == "room"` hat (Verteiler, Geschoss, Gebäude zählen nicht; widersprüchliche
+Räume werden nicht geraten); (2) Präfix `NNN_` des GA-Namens ↔ ETS-Raum `NNN - Name` mit derselben Nummer (2 bis 3 Ziffern,
+exakter Textvergleich; doppelte Nummer wird nicht geraten; `1xx_`, `xxx_`, `102-103_`, `101a_` passen nicht); (3) HA-Bereich: **noch nicht
+umgesetzt** (eigenes Teil-Issue, eigenes ADR); (4) Mittelgruppe, nur bei `groupPath` mit genau zwei Ebenen und
+`meta.groupAddressStyle == "ThreeLevel"`, sonst „Zentral“. Der Einbauort (`installed_in`) bestimmt **nie** den Raum. **[Muss]** ([ADR-0031](../../../adr/0031-knx-kapitel-nach-raeumen-und-gruppenpfad.md))
+
+Test: `backend/tests/test_knx_rooms.py`
+
+#### Szenario: Aktor im Verteiler
+- WENN der Aktor einer Lampe im Verteiler „Schaltschrank“ sitzt und die GA `102_Licht_Decke_Schalten` heißt
+- DANN liegt die Lampe im Raum „102 - Wohnzimmer“, nie im Schaltschrank
+
+### Requirement: Gruppenpfad und Adressstil im Graphen
+Das System MUSS an GA-Knoten `attrs.groupPath` (Namen der Gruppenbereiche von oben nach unten) und in `meta.groupAddressStyle` den
+Adressstil speichern. Die GAs werden über `group_addresses` der Bereiche zugeordnet; `comment`, `address_start` und `address_end` werden nicht
+gespeichert. Fehlendes oder fehlerhaftes `group_ranges` ergibt kein Attribut und keinen Abbruch. **[Muss]** ([ADR-0031](../../../adr/0031-knx-kapitel-nach-raeumen-und-gruppenpfad.md))
+
+Test: `backend/tests/test_knx_graph.py::test_group_path_on_ga_nodes`, `::test_group_path_ignores_comment_and_range_bounds`, `::test_malformed_group_ranges_are_ignored`
+
+### Requirement: Kapitel „KNX & Verknüpfungen“ und Kapitel je Geschoss
+Das System MUSS mit jedem Dokumentations-Lauf aus dem neuesten Graphen und den Notizen als Renderer-Ausgabe (nie per LLM,
+auch bei `use_llm`) erzeugen:
+- die Übersicht `knx-verknuepfungen`: Liste der Geschoss-Kapitel, „Logikbausteine“ (Gerät und Adresse) und „Weitere
+  manuelle Notizen“;
+- je ETS-Geschoss mit Inhalt ein Kapitel `knx-<geschoss>` („KNX: <Geschossname>“); das Geschoss eines Raums kommt aus der
+  ETS-Gebäudestruktur (Raum liegt in Geschoss), nie aus dem Namen;
+- `knx-zentral-und-uebergreifend` für Mittelgruppen, „Zentral“ und Räume ohne Geschoss (eine Mittelgruppe „EG“ wird
+  nicht über den Namen einem Geschoss zugeordnet).
+
+In einem Geschoss-Kapitel: Räume nach Nummer, dann nach Name, „Zentral“ zuletzt. Je Raum steht die Wirkort-Quelle einmal
+unter der Überschrift (bei einem Eintrag nur, wenn sie davon abweicht), dann Entitäten (Sender sicher / kann senden,
+Automationen, Skripte, Szenen, Dashboards, Statusempfänger, „verbaut in …“) und nicht gebundene GAs; Entitäten ohne
+Verknüpfung und ohne Notiz stehen gesammelt in einer Zeile „Ohne Verknüpfung im Projekt“. Jede Notiz steht genau einmal
+vollständig als Zitat (an ihrer Entität bzw. GA, sonst in der Übersicht); wo der Knoten nur als Sender oder Empfänger
+vorkommt, verweist der Eintrag auf die Übersicht. Notizen stehen immer geschwärzt darin. Namen und Notizen werden
+entschärft (Markdown, HTML; in Code-Spans nichts, nur Backticks werden ersetzt). Jedes Kapitel ist auf 60 000 Zeichen
+begrenzt (Kürzung zwischen Einträgen mit Hinweiszeile). Ohne Graph steht in der Übersicht ein kurzer Hinweis, und es gibt
+keine Geschoss-Kapitel. Ein Geschoss-Kapitel, das der Graph nicht mehr liefert, wird entfernt, sofern es keinen eigenen
+Inhalt hat. Kapitelnotiz, Ganzseiten-Überschreibung und Zurücksetzen gelten für jedes dieser Kapitel wie bei anderen.
+**[Muss]**
+
+Test: `backend/tests/test_docs_knx.py`
 
 ## Daten
 
@@ -199,7 +249,7 @@ shows, operates, installed_in, effect_in`.
 | GET | `/api/knx/graph/versions` | alle | Versionen, neueste zuerst |
 | GET | `/api/knx/notes` | alle | `{nodeId: {note, orphaned}}`; `note` nur für ADMIN im Original, sonst geschwärzt |
 | PUT | `/api/knx/notes` | ADMIN | `{nodeId, note}` speichern, leerer Text löscht; 404 unbekannter Knoten/KO, 422 über 1000 Zeichen |
-| POST | `/api/knx/refresh` | ADMIN | Graph neu einlesen: `{changed, available, warnings}`; 409 bei laufendem Scan |
+| POST | `/api/knx/refresh` | ADMIN | Graph neu einlesen und Kapitel neu erzeugen: `{changed, available, warnings}`; 409 bei laufendem Scan oder Generierung |
 
 `detail=channel` fasst die KOs je Gerätekanal zusammen (`attrs.viaKo`, `attrs.summary`), `detail=ko` liefert die KO-genaue Ebene.
 
