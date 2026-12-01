@@ -324,13 +324,21 @@ je Gerätekanal, Notizen geschwärzt) liefern, berechnet von der reinen Funktion
 nie geraten. Jeder Knoten hat eine Spalte (`layer`, negativ stromaufwärts, positiv stromabwärts) und eine Zeile;
 Kanten tragen eine Art (`schaltet`, `liest`, `loest_aus`, `bedingung`, `enthaelt`), `derived` nur an „kann senden“-
 Kanten. Eine Stufe ist ein Akteur (Kanal, Logikbaustein, Automation, Skript, Szene); GAs und Entitäten zählen nicht.
-Höchstens 80 Knoten und 12 je Spalte, Gekapptes steht in `hidden`. Es gibt kein Modellwerkzeug dazu. **[Muss]**
+Höchstens 80 Knoten und 12 je Spalte, Gekapptes steht in `hidden`; das Zentrum und seine direkten GAs und Entitäten
+werden nie gekappt und dürfen die 80 überschreiten. Eine GA ist nur dann Status-GA (`liest`), wenn alle Entitäten sie
+ausschließlich als `state` binden; bindet dieselbe Entität sie auch zum Schalten, entfällt die `state`-Kante dieses
+Paares. Aktoren, die eine Schalt-GA direkt vor dem Zentrum empfangen, stehen in dessen Spalte. Es gibt kein
+Modellwerkzeug dazu. **[Muss]**
 
 Quelle: `backend/app/knx_chain.py`, `backend/app/routes/knx.py`
 
 #### Szenario: Einzeltreffer
 - WENN `query=light.decke` genau eine Entität findet
 - DANN enthält die Antwort `center`, `nodes`, `edges`, `hidden`, `truncated` samt `versionId`
+
+#### Szenario: Schalt-GA zugleich als Status gebunden
+- WENN eine Licht-Entität ihre Schalt-GA auch als `state` bindet
+- DANN ist die Kante GA → Aktor `schaltet` und der Aktor steht in Spalte 0
 
 #### Szenario: Mehrdeutig
 - WENN die Suche mehrere Objekte trifft
