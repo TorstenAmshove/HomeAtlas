@@ -36,7 +36,11 @@ _NODE_ATTRS = ("address", "entityId", "enabled", "area")
 
 
 def _signal_edges(index: Index) -> list[tuple[str, str, str, bool, int]]:
-    """-> [(from, to, kind, derived, kos)] in signal direction, only for the edge types the picture shows."""
+    """-> [(from, to, kind, derived, kos)] in signal direction, only for the edge types the picture shows.
+
+    A GA that is bound as `state` to any entity counts as a status GA everywhere: all its `receives` edges become
+    `liest`, even if another entity binds the same GA as `switch` (rare; the GA is then a status GA as well).
+    """
     state_gas = {e["src"] for e in index.edges if e["type"] == "binds" and e["attrs"].get("role") == "state"}
     seen: dict[tuple[str, str, str], tuple[str, str, str, bool, int]] = {}
     for e in index.edges:
@@ -82,20 +86,24 @@ def chain(graph: dict, node: dict, depth: object = None) -> dict:
     centre = node["id"]
 
     def walk(adjacent: dict[str, list], other: int) -> dict[str, int]:
-        """-> {node id: hops}; BFS that follows one direction and stops after `levels` actors."""
-        hops, cost = {centre: 0}, {centre: 0}
-        queue = deque([centre])
+        """-> {node id: hops}; BFS that follows one direction and stops after `levels` actors.
+
+        The BFS runs over (node, actors so far): a node reached first over a path with more actors is expanded
+        again when a cheaper path reaches it later, otherwise what lies behind it would be cut although it is
+        within the depth. `hops` keeps the first (= fewest steps) arrival, which decides the column.
+        """
+        hops, best = {centre: 0}, {centre: 0}
+        queue = deque([(centre, 0, 0)])
         while queue:
-            current = queue.popleft()
+            current, steps, spent = queue.popleft()
             for edge in adjacent.get(current, []):
                 nxt = edge[other]
-                if nxt in hops:
+                price = spent + (1 if index.nodes[nxt]["type"] in ACTORS else 0)
+                if price > levels or price >= best.get(nxt, levels + 1):
                     continue
-                price = cost[current] + (1 if index.nodes[nxt]["type"] in ACTORS else 0)
-                if price > levels:
-                    continue
-                hops[nxt], cost[nxt] = hops[current] + 1, price
-                queue.append(nxt)
+                best[nxt] = price
+                hops.setdefault(nxt, steps + 1)
+                queue.append((nxt, steps + 1, price))
         return hops
 
     layers: dict[str, int] = {}

@@ -77,6 +77,11 @@ def test_chain_depth_limits_and_clamps():
     one, two = _chain(depth=1), _chain(depth="2")
     assert "ch:btn" in _by_id(one) and "ent:sensor" in _by_id(one)  # trigger of an automation on the entity
     assert "ch:vis" in _by_id(one)
+    g = _graph()  # a presence detector behind a logic block that drives the light GA: two actors upstream
+    g["nodes"] += [_n("ga:in", "ga", "Eingang"), _n("ch:pm", "channel", "Präsenzmelder")]
+    g["edges"] += [_e("logic:l", "ga:1", "sends"), _e("ga:in", "logic:l", "receives"), _e("ch:pm", "ga:in", "sends")]
+    assert "logic:l" in _by_id(_chain(depth=1, graph=g)) and "ch:pm" not in _by_id(_chain(depth=1, graph=g))
+    assert _by_id(_chain(depth=2, graph=g))["ch:pm"]["layer"] == -4
     assert _chain(depth=0)["depth"] == 1 and _chain(depth=99)["depth"] == 4 and _chain(depth="x")["depth"] == 2
     assert two["depth"] == 2
 
@@ -113,6 +118,18 @@ def test_chain_caps_are_deterministic_and_reported():
     assert {"layer": -2, "count": 20} in r["hidden"]
     assert {"ga:1", "ent:light"} <= set(_by_id(r))  # direct GAs and entities are never cut
     assert json.dumps(r) == json.dumps(_chain(graph=g))
+
+
+def test_chain_cheaper_path_reached_later_still_counts():
+    # ent:m is reached first via automation auto:a1 (one actor) and only then via ga:z (no actor); with depth 1
+    # the automation auto:k behind ent:m is within reach over the cheaper path and must not be cut.
+    g = {"nodes": [_n("ent:c", "ha_entity", "Ziel"), _n("auto:a1", "automation", "A1"), _n("ga:z", "ga", "Z"),
+                   _n("ent:m", "ha_entity", "M"), _n("auto:k", "automation", "K")],
+         "edges": [_e("auto:a1", "ent:c", "action"), _e("auto:a1", "ent:m", "trigger"),
+                   _e("ga:z", "ent:c", "binds", role="switch"), _e("ga:z", "ent:m", "binds", role="state"),
+                   _e("auto:k", "ent:m", "action")]}
+    nodes = _by_id(_chain("ent:c", depth=1, graph=g))
+    assert nodes["ent:m"]["layer"] == -2 and nodes["auto:k"]["layer"] == -3
 
 
 def test_chain_handles_cycles():
