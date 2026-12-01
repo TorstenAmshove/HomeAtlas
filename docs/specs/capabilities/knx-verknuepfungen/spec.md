@@ -1,7 +1,7 @@
 # KNX-Verknüpfungen
 
 > Status: abgenommen am 2026-11-29 (Issue #273, Teil 1 von 5: Datengrundlage; Korrekturen #280). Manuelle Notizen und Neu einlesen: #275, Teil A. Doku-Kapitel nach Räumen, Gruppenpfad und Panel
-> (#275, Teil B), Stufe „HA-Bereich“ (#292). Auffälligkeiten (#276). Grafik „Kette pro Objekt“ (#277): Teil A Backend (API), Teil B Seite folgt.
+> (#275, Teil B), Stufe „HA-Bereich“ (#292). Auffälligkeiten (#276). Grafik „Kette pro Objekt“ (#277): Teil A Backend (API), Teil B Seite „Verknüpfungen“.
 
 ## Zweck
 
@@ -353,6 +353,25 @@ Quelle: `backend/app/knx_chain.py`, `backend/app/routes/knx.py`
 #### Szenario: Kein Graph
 - WENN noch kein Graph gespeichert ist
 - DANN `{"available": false}`; ohne `query` und `nodeId` 422, unbekannte `nodeId` 404
+
+### Requirement: Seite „Verknüpfungen“
+Die Seite `/verknuepfungen` (Bereich Geräte, alle Rollen) MUSS die Kette aus `GET /api/knx/chain` als geschichtetes SVG
+ohne Grafikbibliothek zeigen (Spalten aus `layer`, Zeilen aus `row`), nie einen Gesamtgraphen. Suche, gewählter Knoten
+und Tiefe (1..4, Standard 2) stehen in der URL (`q`, `node`, `tiefe`); bei mehreren Treffern MUSS sie Kandidaten zur
+Auswahl zeigen. Ein Klick (oder Enter/Leertaste) auf einen Knoten MUSS die Kette auf ihn zentrieren. Kantenarten MÜSSEN
+ohne Farbe unterscheidbar sein (Linienmuster, Beschriftung, Legende); „kann senden“ (`derived`) ist neutral gestrichelt,
+nie eine Warnung. Bezeichnungen mit `?` bleiben unverändert und tragen einen Tooltip. Unter dem Bild steht eine
+Textliste je Spalte. Die KNX-Auffälligkeiten verlinken ihre Objekte auf `/verknuepfungen?node=<id>`.
+
+Quelle: `frontend/src/pages/geraete/KnxLinksPage.tsx`, `frontend/src/components/KnxChain.tsx`, Test: `frontend/e2e/smoke.spec.ts` (Schritt „knx links“)
+
+#### Szenario: Mehrdeutige Suche
+- WENN die Suche mehrere Objekte findet
+- DANN zeigt die Seite Kandidaten, und ein Klick auf einen Kandidaten zeigt dessen Kette
+
+#### Szenario: Kein Graph
+- WENN noch kein Verknüpfungsgraph gespeichert ist
+- DANN zeigt die Seite einen Leerzustand ohne Fehler
 
 ## Schnittstellen
 

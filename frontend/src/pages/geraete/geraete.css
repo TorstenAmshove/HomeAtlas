@@ -300,3 +300,31 @@
   flex: 1 1 220px; min-width: 0; min-height: var(--g-target); background: var(--c-surface); color: var(--c-text);
   border: 1px solid var(--c-line); border-radius: 8px;
 }
+
+/* ---------------------------------------------------------------- KNX Verknüpfungen */
+
+.app-shell .geraete-page .knx-search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.app-shell .geraete-page .knx-search input[type="search"] { flex: 1 1 260px; min-width: 0; }
+.app-shell .geraete-page .knx-cands { list-style: none; margin: 0; padding: 0; }
+.app-shell .geraete-page .knx-cand, .app-shell .geraete-page .knx-link {
+  background: none; border: 0; padding: 8px 0; min-height: var(--g-row-h); color: var(--c-text); cursor: pointer;
+  text-align: left; font: inherit; text-decoration: underline;
+}
+.app-shell .geraete-page svg.knx-chain { min-width: 640px; }
+.app-shell .geraete-page .knx-node { cursor: pointer; }
+.app-shell .geraete-page .knx-node rect { fill: var(--c-surface-2); stroke: var(--c-line); stroke-width: 1; }
+.app-shell .geraete-page .knx-node.center rect { stroke: var(--c-text); stroke-width: 2.5; }
+.app-shell .geraete-page .knx-node.off { opacity: .55; }
+.app-shell .geraete-page .knx-node:hover rect, .app-shell .geraete-page .knx-node:focus rect { stroke: var(--c-text); }
+.app-shell .geraete-page .knx-node:focus { outline: none; }
+.app-shell .geraete-page .knx-node-type { fill: var(--c-muted); font-size: 10.5px; }
+.app-shell .geraete-page .knx-node-label { fill: var(--c-text); font-size: 12.5px; font-weight: 600; }
+.app-shell .geraete-page .knx-edge path { stroke: var(--c-muted); }
+.app-shell .geraete-page .knx-edge path.knx-edge-inner { stroke: var(--c-surface); }
+.app-shell .geraete-page .knx-arrow { fill: var(--c-muted); }
+.app-shell .geraete-page .knx-edge-label { fill: var(--c-muted); font-size: 10px; paint-order: stroke; stroke: var(--c-surface); stroke-width: 3px; }
+.app-shell .geraete-page .knx-more { fill: var(--c-muted); font-size: 12px; }
+.app-shell .geraete-page .knx-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 8px 0; padding: 0; font-size: 13px; color: var(--c-muted); }
+.app-shell .geraete-page .knx-legend-line { stroke: var(--c-muted); }
+.app-shell .geraete-page .knx-chain-list ul { list-style: none; margin: 0 0 8px; padding: 0; }
+.app-shell .geraete-page .knx-chain-list h3 { margin: 12px 0 2px; font-size: 13px; }

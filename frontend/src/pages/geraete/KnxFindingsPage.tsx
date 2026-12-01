@@ -128,7 +128,13 @@ export default function KnxFindingsPage() {
                       {item.revived && <span className="geraete-chip" style={{ marginLeft: 8 }}>Ursache geändert</span>}
                     </div>
                     <div className="net-row-sub">{item.detail}</div>
-                    {item.nodes.length > 0 && <div className="net-row-sub">Objekte: {item.nodes.join(", ")}</div>}
+                    {item.nodes.length > 0 && (
+                      <div className="net-row-sub">
+                        Objekte: {item.nodes.map((id, i) => (
+                          <span key={id}>{i > 0 && ", "}<Link to={`/verknuepfungen?node=${encodeURIComponent(id)}`}>{id}</Link></span>
+                        ))}
+                      </div>
+                    )}
                     {item.ack && (
                       <div className="net-note">
                         {item.revived ? "Frühere Begründung: " : "Begründung: "}{item.ack.reason}
