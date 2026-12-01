@@ -112,8 +112,9 @@
 ## 4. KI-Assistent
 
 - **K1 [Muss]** Die Werkzeugliste ist die **vollständige** Fähigkeitsgrenze des Modells: lesend
-  plus begrenzte Live-Diagnosen plus die eine Ausnahme `set_switch` (L5) die lesenden UniFi-Live-Abfragen (L8) und die lesenden Proxmox-Live-Abfragen (L9) und den lesenden Live-Status lokaler Container (`get_container_status`, nur `GET /containers/json`, kein Inspect) und das lesende `explain_links` über den gespeicherten KNX-Graphen (Telegramme nur live, nie gespeichert). ([ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md),
+  plus begrenzte Live-Diagnosen plus die eine Ausnahme `set_switch` (L5) die lesenden UniFi-Live-Abfragen (L8) und die lesenden Proxmox-Live-Abfragen (L9) und den lesenden Live-Status lokaler Container (`get_container_status`, nur `GET /containers/json`, kein Inspect) und das lesende `explain_links` über den gespeicherten KNX-Graphen (Telegramme nur live, nie gespeichert) und das lesende `list_knx_findings` (gespeicherte Auffälligkeiten, Begründungen geschwärzt, kein Quittieren). ([ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md),
   [ADR-0029](../adr/0029-knx-verknuepfungen-fuer-den-assistenten.md),
+  [ADR-0033](../adr/0033-auffaelligkeiten-im-knx-graph-quittieren.md),
   [llm-tools](contracts/llm-tools.md))
 - **K2 [Muss]** Gespeicherte Secrets erreichen **nie** ein Modell, einen Prompt, Anbieter-Logs oder
   den Chatverlauf. Werkzeuge, die ein Secret brauchen, nutzen es serverseitig. ([ADR-0025](../adr/0025-unifi-scan-client-port-und-port-vlans.md))

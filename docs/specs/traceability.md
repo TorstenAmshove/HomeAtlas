@@ -121,7 +121,7 @@ Lücken: **0**
 | `systems` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [credentialed-probing](capabilities/credentialed-probing/spec.md), [dashboard](capabilities/dashboard/spec.md), [discovery-und-scan](capabilities/discovery-und-scan/spec.md), [dokumentation](capabilities/dokumentation/spec.md), [einstellungen-und-llm-provider](capabilities/einstellungen-und-llm-provider/spec.md), [erreichbarkeit](capabilities/erreichbarkeit/spec.md), [inventar](capabilities/inventar/spec.md), [klassifikation-llm](capabilities/klassifikation-llm/spec.md), [monitoring](capabilities/monitoring/spec.md), [netzwerkressourcen-vlans](capabilities/netzwerkressourcen-vlans/spec.md), [setup-wizard](capabilities/setup-wizard/spec.md), [topologie](capabilities/topologie/spec.md), [zugangsdaten](capabilities/zugangsdaten/spec.md) |
 | `users` | [auth-und-rollen](capabilities/auth-und-rollen/spec.md) |
 
-## KI-Werkzeuge (33)
+## KI-Werkzeuge (34)
 
 | Eintrag | Spec |
 |---|---|
@@ -150,6 +150,7 @@ Lücken: **0**
 | `get_ha_error_log` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md) |
 | `list_ha_traces` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md) |
 | `explain_links` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [knx-verknuepfungen](capabilities/knx-verknuepfungen/spec.md) |
+| `list_knx_findings` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md) |
 | `get_ha_trace` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md) |
 | `internet_check` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [dashboard](capabilities/dashboard/spec.md), [diagnose](capabilities/diagnose/spec.md) |
 | `ping_host` | [assistent-chat-und-mcp](capabilities/assistent-chat-und-mcp/spec.md), [diagnose](capabilities/diagnose/spec.md) |
@@ -206,4 +207,4 @@ die auf das ADR verlinken.
 | [ADR-0030](../adr/0030-manuelle-notizen-am-knx-graph.md) | Akzeptiert, ergänzt ADR-0028 und ADR-0029 | K10 |  |
 | [ADR-0031](../adr/0031-knx-kapitel-nach-raeumen-und-gruppenpfad.md) | Akzeptiert, ergänzt ADR-0028 und ADR-0030 | K11 |  |
 | [ADR-0032](../adr/0032-ha-bereich-als-raumquelle.md) | Akzeptiert, ergänzt ADR-0028 und ADR-0031 | L2, K12 |  |
-| [ADR-0033](../adr/0033-auffaelligkeiten-im-knx-graph-quittieren.md) | Akzeptiert, ergänzt ADR-0028, ADR-0029 und ADR-0030 | K13 |  |
+| [ADR-0033](../adr/0033-auffaelligkeiten-im-knx-graph-quittieren.md) | Akzeptiert, ergänzt ADR-0028, ADR-0029 und ADR-0030 | K1, K13 |  |

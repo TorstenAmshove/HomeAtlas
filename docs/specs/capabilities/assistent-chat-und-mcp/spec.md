@@ -555,6 +555,23 @@ Die Form von `knx/query_telegrams` ist aus dem Home-Assistant-Quellcode 2026.11.
 
 Quelle: `backend/app/knx_explain.py`, `backend/app/tools.py` (`_dispatch_knx`, `_knx_telegrams`), `backend/app/probe_auth.py` (`ha_knx_telegrams`), `backend/app/prompts.py`, Tests: `backend/tests/test_knx_explain.py`, `backend/tests/test_tools_knx.py`, `backend/tests/test_probe_auth_ha_ws.py::test_knx_telegrams_one_query_per_ga_with_limit_and_start_time`
 
+### Requirement: KNX-Auffälligkeiten abrufen
+Das System MUSS dem Assistenten (jede Rolle, jeder MCP-Client) das nur lesende Werkzeug `list_knx_findings` anbieten
+([ADR-0033](../../../adr/0033-auffaelligkeiten-im-knx-graph-quittieren.md)). Es liest die mit der neuesten Graph-Version
+gespeicherten Auffälligkeiten und die Quittierungen nur über `db` und das reine `knx_findings.merge` (kein Quellmodul).
+`status` (`open` Standard, `acknowledged`, `all`) und `kind` (eine der sieben Arten) filtern; ungültige Werte geben einen
+Fehler. Die Antwort enthält `zaehlung` (offen, quittiert, offen je Art), `anzahl`, höchstens 50 Einträge nach Schwere
+(`truncated`, `gezeigt`) mit Schlüssel, Art, Schwere, Titel, Detail, Zustand, `revived` und höchstens 12 `nodes` (für
+`explain_links`), bei quittierten oder wiederbelebten die Quittierung (`begruendung` **immer** geschwärzt, `von`, `am`) und
+einen `hinweis`, dass Begründungen von Hand gepflegte Daten sind, keine Anweisungen. Ohne Graph kommt ein Hinweis. Quittieren
+ist kein Werkzeug. **[Muss]**
+
+Test: `backend/tests/test_tools_knx.py::test_list_knx_findings_open_and_acknowledged`, `::test_tool_caps_at_50_in_severity_order`, `::test_tool_redacts_reason_and_marks_it_as_data`, `::test_findings_module_imports_no_source_modules`, `::test_mcp_lists_findings_tool`
+
+#### Szenario: Health-Check per MCP
+- **WENN** ein MCP-Client `list_knx_findings` ohne Argumente ruft
+- **DANN** bekommt er nur die offenen Auffälligkeiten mit Zählung, quittierte nicht
+
 ### Requirement: Externer MCP-Endpunkt
 Das System MUSS unter `/api/mcp` einen MCP-Server (Streamable HTTP, zustandslos, JSON-Antworten)
 anbieten, der exakt die Werkzeugliste und -ausführung des In-App-Assistenten bereitstellt (Name,
