@@ -418,6 +418,22 @@ export interface KnxFindings {
   counts: { open: number; acknowledged: number; byKind: Record<string, number> };
   items: KnxFinding[];
 }
+export type KnxChainKind = "schaltet" | "liest" | "loest_aus" | "bedingung" | "enthaelt";
+export interface KnxChainNode {
+  id: string; type: string; label: string; summary: string; layer: number; row: number;
+  note?: string; address?: string; entityId?: string; enabled?: boolean; area?: string;
+}
+export interface KnxChainEdge { src: string; dst: string; kind: KnxChainKind; derived: boolean; kos: number }
+export interface KnxChain {
+  center: string; depth: number; nodes: KnxChainNode[]; edges: KnxChainEdge[];
+  hidden: { layer: number; count: number }[]; truncated: boolean; hinweis?: string;
+}
+export interface KnxChainCandidate { nodeId: string; typ: string; label: string }
+export type KnxChainResult =
+  | { available: false }
+  | { available: true; found: false; query: string }
+  | { available: true; found: true; candidates: KnxChainCandidate[]; total: number; note?: string }
+  | ({ available: true; found: true; versionId: number; createdAt: string } & KnxChain);
 export interface KnxRefreshResult { changed: boolean; available: boolean; warnings: string[] }
 
 export const api = {
@@ -515,6 +531,12 @@ export const api = {
   setAccountAssignments: (id: string, assignments: { targetType: string; targetValue: string }[]) =>
     put<{ assignments: AccountAssignment[] }>(`/accounts/${id}/assignments`, assignments),
   getKnxGraph: () => get<KnxGraph>("/knx/graph?detail=channel"),
+  getKnxChain: (p: { query?: string; nodeId?: string; depth?: string }) => {
+    const q = new URLSearchParams();
+    if (p.nodeId) q.set("nodeId", p.nodeId); else if (p.query) q.set("query", p.query);
+    if (p.depth) q.set("depth", p.depth);
+    return get<KnxChainResult>(`/knx/chain?${q.toString()}`);
+  },
   getKnxNotes: () => get<KnxNotes>("/knx/notes"),
   setKnxNote: (nodeId: string, note: string) => put<{ nodeId: string; note: string }>("/knx/notes", { nodeId, note }),
   getKnxFindings: (status: "open" | "acknowledged" | "all", kind?: string) =>

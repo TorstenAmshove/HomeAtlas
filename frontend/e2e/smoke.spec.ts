@@ -219,7 +219,7 @@ test("login, MFA enrollment, setup and main routes render without errors", async
   });
 
   await test.step("further routes", async () => {
-    for (const path of ["/geraete", "/plan", "/netze", "/knx", "/einstellungen"]) {
+    for (const path of ["/geraete", "/plan", "/netze", "/knx", "/verknuepfungen", "/einstellungen"]) {
       await page.goto(path);
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       await expect(page.locator(".app-shell")).toBeVisible();
@@ -227,6 +227,34 @@ test("login, MFA enrollment, setup and main routes render without errors", async
     }
     await page.locator(".app-shell").getByRole("link", { name: "Geräte", exact: true }).first().click();
     await expect(page).toHaveURL(/\/geraete$/);
+  });
+
+  await test.step("knx links: candidates -> chain -> click re-centres", async () => {
+    const node = (id: string, type: string, layer: number, row: number, label: string) =>
+      ({ id, type, label, summary: label, layer, row });
+    await page.route("**/api/knx/chain*", (route) => {
+      const url = new URL(route.request().url());
+      const body = url.searchParams.get("nodeId")
+        ? {
+            available: true, found: true, versionId: 1, createdAt: "2026-01-01T00:00:00Z", center: "ga:1/1/1", depth: 2,
+            nodes: [node("ch:a", "channel", -1, 0, "Taster ?: Taster 000 (KO 0)"), node("ga:1/1/1", "ga", 0, 0, "1/1/1 Licht"),
+              node("ch:b", "channel", 1, 0, "Aktor A1")],
+            edges: [{ src: "ch:a", dst: "ga:1/1/1", kind: "schaltet", derived: true, kos: 1 },
+              { src: "ga:1/1/1", dst: "ch:b", kind: "schaltet", derived: false, kos: 1 }],
+            hidden: [], truncated: false,
+          }
+        : { available: true, found: true, total: 2, candidates: [{ nodeId: "ga:1/1/1", typ: "ga", label: "1/1/1 Licht" },
+            { nodeId: "ga:1/1/2", typ: "ga", label: "1/1/2 Licht Status" }] };
+      return route.fulfill({ json: body });
+    });
+    await page.goto("/verknuepfungen?q=licht");
+    await expect(page.locator(".knx-cand").first()).toBeVisible();
+    await page.locator(".knx-cand").first().click();
+    await expect(page).toHaveURL(/node=/);
+    await expect(page.locator("svg.knx-chain [data-node-id]").first()).toBeVisible();
+    await page.locator("svg.knx-chain [data-node-id='ch:b']").click();
+    await expect(page).toHaveURL(/node=ch%3Ab/);
+    await page.unroute("**/api/knx/chain*");
   });
 
   await test.step("account form follows the category (Art first, Cloudflare ID check)", async () => {

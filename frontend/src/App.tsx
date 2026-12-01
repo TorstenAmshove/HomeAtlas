@@ -11,6 +11,7 @@ import InventoryPage from "./pages/geraete/InventoryPage";
 import PlanPage from "./pages/geraete/PlanPage";
 import NetworksPage from "./pages/geraete/NetworksPage";
 import KnxFindingsPage from "./pages/geraete/KnxFindingsPage";
+import KnxLinksPage from "./pages/geraete/KnxLinksPage";
 import AccountsPage from "./pages/zugaenge/AccountsPage";
 import AccountFormPage from "./pages/zugaenge/AccountFormPage";
 import ScanPage from "./pages/mehr/ScanPage";
@@ -210,6 +211,7 @@ export default function App() {
             <Route path="/plan" element={<PlanPage />} />
             <Route path="/netze" element={<NetworksPage />} />
             <Route path="/knx" element={<KnxFindingsPage />} />
+            <Route path="/verknuepfungen" element={<KnxLinksPage />} />
             {isAdmin && <Route path="/benutzer" element={<UsersPage />} />}
             {isAdmin && <Route path="/protokoll" element={<AccessLogPage />} />}
             <Route path="/einstellungen" element={<SettingsPage />} />
