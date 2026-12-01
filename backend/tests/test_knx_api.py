@@ -293,3 +293,95 @@ def test_scan_then_refresh_builds_chapter(client, monkeypatch):
     monkeypatch.setattr(probe_auth, "ha_read_knx_sources", fake)
     assert client.post("/api/knx/refresh").json()["changed"] is True
     assert "## " in _chapter() and "light.decke" in _chapter()
+
+
+# --- findings (#276) -----------------------------------------------------------------------------------
+
+def _findings_graph():
+    """GA 1/1/9 loses its KO flags' effect: add a GA nobody links -> `ga_ohne_ko`."""
+    src = sources()
+    src["project"]["group_addresses"]["9/9/9"] = {"name": "Verwaist", "address": "9/9/9", "identifier": "GA-99"}
+    return src
+
+
+KEY = "ga_ohne_ko|ga:9/9/9"
+
+
+def test_findings_member_reads(client):
+    _store(_findings_graph())
+    body = client.get("/api/knx/findings").json()
+    assert body["available"] and body["counts"]["open"] >= 1 and KEY in [i["key"] for i in body["items"]]
+    assert client.get("/api/knx/findings?kind=ga_ohne_ko").json()["items"][0]["key"] == KEY
+    assert client.get("/api/knx/findings?status=acknowledged").json()["items"] == []
+
+
+def test_ack_hides_and_unack_restores(client):
+    _store(_findings_graph())
+    _as(auth.ROLE_ADMIN)
+    assert client.put("/api/knx/findings/ack", json={"key": KEY, "reason": " gewollt "}).status_code == 200
+    assert KEY not in [i["key"] for i in client.get("/api/knx/findings").json()["items"]]
+    done = client.get("/api/knx/findings?status=acknowledged").json()["items"][0]
+    assert done["ack"]["reason"] == "gewollt" and done["ack"]["ackedBy"] == "u" and done["revived"] is False
+    assert client.delete(f"/api/knx/findings/ack?key={KEY}").status_code == 200
+    assert KEY in [i["key"] for i in client.get("/api/knx/findings").json()["items"]]
+
+
+def test_member_cannot_ack_or_unack(client):
+    _store(_findings_graph())
+    assert client.put("/api/knx/findings/ack", json={"key": KEY, "reason": "x"}).status_code == 403
+    assert client.delete(f"/api/knx/findings/ack?key={KEY}").status_code == 403
+    assert db.list_finding_acks() == {}
+
+
+def test_findings_unauthenticated_401(temp_db):
+    main.app.dependency_overrides.clear()
+    c = TestClient(main.app)
+    assert c.get("/api/knx/findings").status_code == 401
+    assert c.put("/api/knx/findings/ack", json={"key": KEY, "reason": "x"}).status_code == 401
+
+
+def test_ack_requires_reason(client):
+    _store(_findings_graph())
+    _as(auth.ROLE_ADMIN)
+    for reason in ("", "   ", "x" * 501):
+        assert client.put("/api/knx/findings/ack", json={"key": KEY, "reason": reason}).status_code == 422
+
+
+def test_ack_unknown_key_404(client):
+    _store(_findings_graph())
+    _as(auth.ROLE_ADMIN)
+    assert client.put("/api/knx/findings/ack", json={"key": "ga_ohne_ko|ga:0/0/0", "reason": "x"}).status_code == 404
+
+
+def test_unack_unknown_404(client):
+    _as(auth.ROLE_ADMIN)
+    assert client.delete("/api/knx/findings/ack?key=nope").status_code == 404
+
+
+def test_invalid_status_or_kind_422(client):
+    assert client.get("/api/knx/findings?status=x").status_code == 422
+    assert client.get("/api/knx/findings?kind=x").status_code == 422
+
+
+def test_member_gets_redacted_reason(client):
+    _store(_findings_graph())
+    db.set_finding_ack(KEY, "ga_ohne_ko", "ga:9/9/9", next(f["fingerprint"] for f in db.get_graph()["findings"]
+                                                         if f["key"] == KEY), "token=abcdef123456", "a")
+    member = client.get("/api/knx/findings?status=all").json()["items"]
+    assert "abcdef123456" not in str(member)
+    _as(auth.ROLE_ADMIN)
+    assert "abcdef123456" in str(client.get("/api/knx/findings?status=all").json())
+
+
+def test_no_graph_unavailable(client):
+    assert client.get("/api/knx/findings").json()["available"] is False
+
+
+def test_ack_survives_new_graph_version(client):
+    _store(_findings_graph())
+    _as(auth.ROLE_ADMIN)
+    client.put("/api/knx/findings/ack", json={"key": KEY, "reason": "gewollt"})
+    src = _findings_graph()
+    src["base"]["project_info"]["last_modified"] = "2027-01-01T00:00:00Z"
+    _store(src)
+    assert client.get("/api/knx/findings?status=acknowledged").json()["items"][0]["key"] == KEY

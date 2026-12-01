@@ -52,3 +52,4 @@ Menschen und für KI-Agenten, die sonst bewusste Entscheidungen „wegrefaktorie
 | [0030](0030-manuelle-notizen-am-knx-graph.md) | Manuelle Notizen am KNX-Graphen | Akzeptiert, ergänzt ADR-0028 und ADR-0029 |
 | [0031](0031-knx-kapitel-nach-raeumen-und-gruppenpfad.md) | KNX-Kapitel nach Räumen, Gruppenpfad und Adressstil | Akzeptiert, ergänzt ADR-0028 und ADR-0030 |
 | [0032](0032-ha-bereich-als-raumquelle.md) | HA-Bereich der Entität als Raumquelle im KNX-Graphen | Akzeptiert, ergänzt ADR-0028 und ADR-0031 |
+| [0033](0033-auffaelligkeiten-im-knx-graph-quittieren.md) | Auffälligkeiten im KNX-Graphen quittieren | Akzeptiert, ergänzt ADR-0028, ADR-0029 und ADR-0030 |

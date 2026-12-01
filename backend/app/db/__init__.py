@@ -118,6 +118,9 @@ from .network_resources import (  # noqa: E402
     update_network_resource_manual,
 )
 from .knx import (  # noqa: E402
+    delete_finding_ack,
+    list_finding_acks,
+    set_finding_ack,
     get_graph,
     list_graph_versions,
     list_knx_notes,
@@ -322,6 +325,9 @@ __all__ = [
     "list_monitored_systems",
     "delete_exposure_facts",
     "get_graph",
+    "set_finding_ack",
+    "delete_finding_ack",
+    "list_finding_acks",
     "list_graph_versions",
     "save_graph_if_changed",
     "set_knx_note",

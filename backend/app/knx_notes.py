@@ -9,6 +9,7 @@ import re
 import unicodedata
 
 NOTE_MAX = 1000
+REASON_MAX = 500  # reason of an acknowledged finding (#276, ADR-0033)
 _CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
 
 

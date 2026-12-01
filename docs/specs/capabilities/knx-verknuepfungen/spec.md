@@ -18,6 +18,8 @@ Schnittstelle für die Folge-Issues.
 | Manuelle Notizen lesen | ja (Original über `GET /api/knx/notes`) | ja (geschwärzt) |
 | Manuelle Notizen pflegen | ja | nein |
 | Verknüpfungen neu einlesen | ja | nein |
+| Auffälligkeiten lesen | ja | ja (Begründung geschwärzt) |
+| Auffälligkeiten quittieren/aufheben | ja | nein |
 
 ## Anforderungen
 
@@ -189,6 +191,32 @@ erzeugt das Kapitel nicht. **[Muss]**
 
 Test: `backend/tests/test_knx_api.py::test_refresh_admin_only`, `::test_refresh_conflict_while_scan_running_409`, `::test_refresh_conflict_while_generating_409`, `::test_saved_note_appears_in_chapter_after_refresh_with_unchanged_graph`, `::test_refresh_without_changes_creates_no_doc_version`
 
+### Requirement: Auffälligkeiten berechnen und speichern
+Das System MUSS beim Graphaufbau (`knx_findings.compute`, rein, auf dem KO-genauen Graphen) Auffälligkeiten von sieben
+Arten berechnen und mit der Graph-Version in `knxGraphVersions.findingsJson` speichern: `mehrere_sender_status`
+(nur sichere Sender), `ga_ohne_ko` (`attrs.koCount == 0`; entfällt ohne `koCount`), `ha_ohne_gegenstelle`,
+`schalt_ga_ohne_sender`, `sender_unklar` (nur „kann senden“-Sender), `raum_abweichung` (ETS-Funktion/Präfix gegen
+HA-Bereich), `praefix_ohne_raum` (entfällt ohne ETS-Räume). Ein KO mit Schreib- und Ü-Flag allein löst weder
+„mehrere Sender“ noch „ohne Sender“ aus. Die Auffälligkeiten gehören zum Inhalts-Hash der Version.
+
+#### Szenario: Abgeleiteter Sender
+- WENN eine Schalt-GA nur Sender mit Schreib- und Ü-Flag hat
+- DANN entsteht nur `sender_unklar`
+
+### Requirement: Auffälligkeiten quittieren
+Das System MUSS einem Admin erlauben, eine Auffälligkeit mit Begründung (1–500 Zeichen) zu quittieren
+(`PUT /api/knx/findings/ack`) und aufzuheben (`DELETE`). Die Quittierung speichert den Fingerabdruck (Hash aus Art und
+stabilen IDs, nie Labels); weicht der aktuelle Fingerabdruck ab, ist die Auffälligkeit wieder offen (`revived`, alte
+Begründung mitgeliefert). Quittierungen liegen in `knxFindingAcks`, nicht im Graphen, und überleben neue Versionen.
+
+#### Szenario: Dritter Sender
+- WENN eine quittierte Auffälligkeit einen dritten Sender bekommt
+- DANN steht sie wieder bei „offen“
+
+#### Szenario: Mitglied quittiert
+- WENN ein Mitglied `PUT /api/knx/findings/ack` aufruft
+- DANN 403
+
 ### Requirement: Raum bestimmen (Wirkort)
 Das System MUSS den Raum einer Gruppenadresse in dieser Reihenfolge bestimmen, die erste eindeutige Quelle gewinnt:
 (1) ETS-Funktion → Raum, nur wenn der Raum `attrs.kind == "room"` hat (Verteiler, Geschoss, Gebäude zählen nicht; widersprüchliche
@@ -262,7 +290,7 @@ Test: `backend/tests/test_docs_knx.py`
 
 ## Daten
 
-Tabelle `knxGraphVersions` (id, createdAt, contentHash, accountId, meta, graphJson, nodeCount, edgeCount) und Tabelle `knxNotes` (nodeId, note, updatedAt); siehe
+Tabelle `knxGraphVersions` (id, createdAt, contentHash, accountId, meta, graphJson, nodeCount, edgeCount) Tabelle `knxNotes` (nodeId, note, updatedAt) und Tabelle `knxFindingAcks` (key, kind, subject, fingerprint, reason, ackedBy, ackedAt); die Auffälligkeiten stehen in `knxGraphVersions.findingsJson`; siehe
 [data-model](../../contracts/data-model.md). Knoten: `device, channel, ko, ga, logic, ha_entity, automation, script, scene,
 group, dashboard, ets_function, room`. Kanten: `contains, sends, receives, binds, trigger, condition, action, calls, input,
 shows, operates, installed_in, effect_in`.
@@ -275,6 +303,9 @@ shows, operates, installed_in, effect_in`.
 | GET | `/api/knx/graph/versions` | alle | Versionen, neueste zuerst |
 | GET | `/api/knx/notes` | alle | `{nodeId: {note, orphaned}}`; `note` nur für ADMIN im Original, sonst geschwärzt |
 | PUT | `/api/knx/notes` | ADMIN | `{nodeId, note}` speichern, leerer Text löscht; 404 unbekannter Knoten/KO, 422 über 1000 Zeichen |
+| GET | `/api/knx/findings?status=open\|acknowledged\|all&kind=` | alle | `{available, versionId, counts, items}`; Begründung für Nicht-Admins geschwärzt; 422 bei ungültigem `status`/`kind` |
+| PUT | `/api/knx/findings/ack` | ADMIN | `{key, reason}` quittieren; 404 unbekannter Schlüssel, 422 Begründung leer oder über 500 Zeichen |
+| DELETE | `/api/knx/findings/ack?key=` | ADMIN | Quittierung aufheben; 404 wenn nicht quittiert |
 | POST | `/api/knx/refresh` | ADMIN | Graph neu einlesen und Kapitel neu erzeugen: `{changed, available, warnings}`; 409 bei laufendem Scan oder Generierung |
 
 `detail=channel` fasst die KOs je Gerätekanal zusammen (`attrs.viaKo`, `attrs.summary`), `detail=ko` liefert die KO-genaue Ebene.

@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from . import (
     fritz_wan,
     classify, cloudflare_probe, crypto, db, diagnostics, discovery, docker_probe, docs,
-    exposure_files, firewall_nft, firewall_unifi, knx_graph, oui, probe_auth, proxmox_probe, public_dns, traefik_probe,
+    exposure_files, firewall_nft, firewall_unifi, knx_findings, knx_graph, oui, probe_auth, proxmox_probe, public_dns, traefik_probe,
     unifi_classic_probe, unifi_probe,
 )
 
@@ -213,7 +213,7 @@ async def read_knx_graph(log) -> dict:
             if not result["available"]:
                 continue  # no KNX integration / no project: try the next account
             graph = knx_graph.build_graph(result["sources"])
-            saved = db.save_graph_if_changed(graph, account["id"])
+            saved = db.save_graph_if_changed(graph, account["id"], knx_findings.compute(graph))
             log(f"KNX-Verknüpfungen: {len(graph['nodes'])} Knoten, {len(graph['edges'])} Kanten, "
                 + ("neue Version" if saved["changed"] else "unverändert"))
             state.update(changed=bool(saved["changed"]), available=True)

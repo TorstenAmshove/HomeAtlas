@@ -16,7 +16,7 @@ from typing import Any, Iterator
 
 # Columns stored as JSON text. Kept in one place so `_row` and the writers can't drift apart.
 _JSON_COLUMNS = {"openPorts", "services", "extra", "summary", "toolCalls", "tags", "answers",
-                  "providerRaw", "monitorPorts", "facts", "data", "meta", "graphJson"}
+                  "providerRaw", "monitorPorts", "facts", "data", "meta", "graphJson", "findingsJson"}
 
 
 def _now() -> str:
@@ -343,6 +343,19 @@ CREATE TABLE IF NOT EXISTS knxNotes (
     updatedAt TEXT NOT NULL
 );
 
+-- Acknowledged graph findings (#276, ADR-0033), keyed `<kind>|<subject>`. Outside the graph JSON like the notes:
+-- a scan never touches them, retention of graph versions does not either. `fingerprint` is the one the finding had
+-- when it was acknowledged; a different current fingerprint revives the finding.
+CREATE TABLE IF NOT EXISTS knxFindingAcks (
+    key TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    ackedBy TEXT NOT NULL DEFAULT '',
+    ackedAt TEXT NOT NULL
+);
+
 -- One row per scan-time failure a device was the subject of -- an SSH timeout, a Proxmox auth
 -- error, a monitored device going down, and so on (see pipeline.py/monitor.py's
 -- db.add_device_error_event calls). Kept as its own history table, not a field on `systems`,
@@ -418,6 +431,7 @@ CREATE INDEX IF NOT EXISTS idx_chatmsg_chat ON chatMessages(chatId);
 # already exists, so an installation that predates a column would keep the old shape and every
 # query naming it would fail -- these are applied explicitly on startup.
 _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("knxGraphVersions", "findingsJson", "TEXT"),
     ("deviceErrorEvents", "acknowledgedAt", "TEXT"),
     ("systems", "docUrl", "TEXT NOT NULL DEFAULT ''"),
     ("accounts", "passphraseEnc", "TEXT NOT NULL DEFAULT ''"),
